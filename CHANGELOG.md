@@ -10,6 +10,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
+- **README in the series order:** "What is the B-BBMD profile?" comes first
+  (it takes in "Why BBMDs exist"), then the device, "The scenario" (with the run
+  modes and "Two BBMDs on one host"), what it supports, build, run, verify and
+  the Wire Tests. The README names the `STACK_OPTION_PROFILE_B_BBMD` preset and
+  the two options this example needs on top of it.
+- **DM-DCC-B is marked as an extra.** B-BBMD requires five BIBBs; Annex L.7
+  gives DM-DCC-B only to B-ACDC and B-ACCR. The README, PICS, `main.cpp` and
+  AGENTS.md said B-BBMD required it.
+- **Links to the stack documentation on bacnetstack.com:** the profile and BIBB
+  pages, BBMD and foreign devices, the BBMD API, BACnet/IP practical notes,
+  DeviceCommunicationControl, ReinitializeDevice, building the examples and
+  presets, troubleshooting and debug logging, the new-device checklist, serving
+  property values, the property callbacks, the Network Port and the
+  `BACnetStack_Tick()` lifecycle. "What is BACnet?" now points to the BACnet
+  primer.
+- **The profile example table** links each profile to its bacnetstack.com page,
+  and names the stack issues blocked examples wait on without linking them.
+- **`main.cpp` sections are numbered 1..8** by what they do, and the file header
+  says which sections are the BBMD part (2, 6 and 7). The `--bdt` parsing moved
+  after the configuration section. Section titles no longer name other examples.
+- **One password check:** `PasswordAccepted()` compares the password for
+  DeviceCommunicationControl and, now, ReinitializeDevice. The password is still
+  `DCC_PASSWORD` in `main.cpp` (empty as shipped, so nothing changes on the wire).
+- **Plain words instead of undefined terms** ("Simulation", "Failure Mode",
+  "Peer", "Profile Function"); the README defines the Wire Tests.
+- Private stack issue links, history notes and stack source file names are gone
+  from code comments, README, TUTORIAL, TODO and `tests/`.
+
+### Fixed
+
+- The DeviceCommunicationControl section header was cut off mid-sentence.
+- The DeviceCommunicationControl comments said an unset `errorCode` sends
+  `SERVICES` / `success(84)`. With stack 6.1.2 it sends `SECURITY` /
+  `password-failure`, and any code other than
+  optional-functionality-not-supported or service-request-denied goes out as
+  `SECURITY` / `password-failure`. The comment also referred to an accumulator
+  loop that was not there, and said "rev 24" where the device is revision 30.
+- A declined `Object_Name` reads back as `"Object <type>,<instance>"`, not
+  `"undefined"` (code comment and TUTORIAL).
+- `GetPropertyUnsignedInteger` no longer has a branch for the Network Port's
+  `APDU_Length`: the stack answers it for a BACnet/IP port.
+- `BACnetStack_AddBDTEntry` with a wrong length: `main.cpp` said the stack
+  ignores the length and AGENTS.md said the error shows up at `SetBBMD`. With
+  stack 6.1.2 the lengths must be exactly 6 and 4, and any other length makes
+  `AddBDTEntry` return false. `main.cpp`, TUTORIAL and AGENTS.md now say so.
+- TUTORIAL's table of contents linked a "Three traps" heading that is "Two traps".
 
 ## [1.3.1] - 2026-11-02
 

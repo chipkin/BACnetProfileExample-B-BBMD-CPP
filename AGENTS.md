@@ -74,13 +74,21 @@ Interactive keys while running: `h` help, `q` quit, up/down nudge Analog Input 1
 
 - Device is named "Chipkin Example B-BBMD"; objects use the series' colour names; vendor id 389;
   device instance **389020**.
-- Implement **only** what B-BBMD requires — DS-RP-B, DS-WP-B, DM-DDB-B, DM-DOB-B,
-  DM-DCC-B, NM-BBMDC-B — but expose **every required property** of each object for
-  Protocol_Revision 30. Do not add COV, alarms, scheduling, or trending.
-- The objects and the DS-WP-B / DM-DCC-B code are **identical to B-ASC** on
-  purpose (the series' through-line rule: code demonstrating a shared BIBB is the
-  same in every example that has it). If you change them here, they must change in
-  every example that shares them — prefer not to.
+- Implement what B-BBMD requires — DS-RP-B, DS-WP-B, DM-DDB-B, DM-DOB-B,
+  NM-BBMDC-B — plus DM-DCC-B, which the example supports but B-BBMD does not
+  require (Annex L.7 gives it to B-ACDC and B-ACCR only; README and PICS say so).
+  Expose **every required property** of each object for Protocol_Revision 30. Do
+  not add COV, alarms, scheduling, or trending.
+- `main.cpp` sections: 1 configuration, 2 the `--bdt` command line, 3 Get
+  callbacks, 4 Set callbacks, 5 DeviceCommunicationControl and
+  `PasswordAccepted()`, 6 ReinitializeDevice, 7 `SetUpBbmd()`, 8 `main()`. The
+  BBMD part is 2, 6 and 7.
+- Copy source: the objects, the Get/Set callbacks (sections 3 and 4) and the
+  DeviceCommunicationControl callback (section 5) are the B-ASC-CPP example's
+  code; keep them in step with it. One difference: the password is the
+  compile-time `DCC_PASSWORD`, not `--dcc-password` (the series' CLI options are
+  an open owner decision), and `PasswordAccepted()` also guards
+  ReinitializeDevice. Use `PasswordAccepted()` for any password compare.
 - **The BBMD function is the stack's job.** Do not write forwarding logic. The
   application only configures the tables (`--bdt`, in `SetUpBbmd()`) and hands
   the port over with `SetBBMD`, which also makes `BACnet_IP_Mode` read `bbmd`
@@ -98,8 +106,9 @@ Interactive keys while running: `h` help, `q` quit, up/down nudge Analog Input 1
 1. **A BDT entry address is 6 octets, not 4.** It is a BACnet/IP ("B/IP")
    address: `IP[4]` followed by the UDP port, high byte first — the same layout
    as the Network Port's `MAC_Address`. `BACnetStack_AddBDTEntry` takes a length
-   argument, which makes passing `4` look reasonable; it is not. Passing 4 does
-   not fail at the call — it fails later and confusingly, at `SetBBMD`.
+   argument, which makes passing `4` look reasonable; it is not. The lengths are
+   exact (6 and 4): any other length makes `AddBDTEntry` return false and add
+   nothing, so check its result.
 2. **Populate the BDT *before* calling `BACnetStack_SetBBMD`, and include this
    device's own entry.** `SetBBMD` reads this Network Port's `IP_Address` +
    `BACnet_IP_UDP_Port` (through the Get callbacks), builds the host's 6-octet
@@ -119,9 +128,7 @@ a genuine error to the stack and it logs one, so a probe loop prints a spurious
 error at the end of an otherwise healthy start-up. Iterate a known count.
 
 `GetBDTEntry` returns `uint32_t` (bytes written; `0` = failure), not `bool` -
-compare the result to `0` explicitly. Negating it with `!` still gives the right
-answer, but forces the `uint32_t` through a `bool` conversion that the strict
-build (`/W4`) flags as `C4800`.
+compare the result to `0` explicitly (`!` on it is flagged `C4800` at `/W4`).
 
 ## How to verify a change
 

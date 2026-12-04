@@ -1,7 +1,7 @@
 # B-BBMD Wire Tests
 
 Tests that drive the running example over BACnet/IP from outside it and fail
-when its Profile Function - carrying broadcasts between BBMDs - is removed.
+when its BBMD function - carrying broadcasts between BBMDs - is removed.
 They put hand-built Annex J frames on the wire and check the octets that come
 back. They are written against the series' shared harness in
 [`../wiretest/`](../wiretest/README.md) (vendored, like `common/`, version
@@ -30,7 +30,7 @@ does not fail it; [`../TODO.md`](../TODO.md) says where it has to be fixed. If
 one prints `[GAP CLOSED]`, that defect is fixed: make it a counted check.
 
 **Windows.** The tests pass. The example's receive loop waits with `select()`
-(`common/` 3.4.1), so it no longer drops datagrams there; every request that gets
+(`common/`), so it does not drop datagrams there; every request that gets
 no answer is still asked again (`bbmd_setup.ATTEMPTS`), as a real client would. Every check that something does *not*
 arrive has a positive control in the same exchange, so a lost datagram cannot
 make it pass. B's local re-broadcast is captured on Linux/macOS only.
@@ -38,8 +38,8 @@ make it pass. B's local re-broadcast is captured on Linux/macOS only.
 ## The setup
 
 All on one host (`bbmd_setup.py`). Each example instance is a BBMD on its own
-UDP port; its own BDT entry is the host's LAN address. Python Peers are plain
-UDP sockets:
+UDP port; its own BDT entry is the host's LAN address. The Python clients are
+plain UDP sockets:
 
 ```
 foreign device F1   LAN-IP : ephemeral    registered with A
@@ -52,7 +52,7 @@ The peers are named at `127.0.0.1`: two instances on one host share one IP,
 and Annex J.4.5 tells a BBMD that a Forwarded-NPDU from its own subnet needs no
 local re-broadcast - the stack judges that from the sender's IP. Over
 `127.0.0.1` the datagram arrives from a different address, as from a peer on
-another subnet. The Peers are Python, never another example's binary.
+another subnet. The clients are Python, never another example's binary.
 
 ## `discovery_test.py` - discovery, the way a client does it
 
@@ -87,7 +87,7 @@ instance at `--port`, a BBMD with no peers, started several times over:
    ReinitializeDevice password is `DCC_PASSWORD` in `main.cpp`); with `--xml` the
    console shows each frame as an XML block.
 
-## `forwarding_test.py` - the Profile Function (NM-BBMDC-B, J.4.5)
+## `forwarding_test.py` - what a B-BBMD is for (NM-BBMDC-B, J.4.5)
 
 - **Tables:** Read-Broadcast-Distribution-Table of A and of B lists itself and
   its peer, both two-hop (`255.255.255.255`).
@@ -102,13 +102,10 @@ instance at `--port`, a BBMD with no peers, started several times over:
   each get the Forwarded-NPDU, and five registered foreign devices - a
   broadcast from one reaches the other four.
 - **Two BBMDs on one subnet:** with the peers named at the shared LAN address,
-  F1 and F2 register, and B still passes A's Forwarded-NPDU to F2 (J.4.5; stack
-  #3651 - `6.x` @ `e6de4ffd` dropped it, and this was a known gap until the pin
-  moved to `64b2cfac5`).
+  F1 and F2 register, and B still passes A's Forwarded-NPDU to F2 (J.4.5).
 - **Local re-broadcast** (Linux/macOS): B re-broadcasts the Forwarded-NPDU on its
-  own subnet (J.4.5, two-hop). A known gap until `common/` 3.4.0, which sends a
-  broadcast addressed to the socket's own address to the subnet broadcast (stack
-  #3933); before that it went to B itself.
+  own subnet (J.4.5, two-hop). `common/` sends a broadcast the stack addresses to
+  the socket's own address to the subnet broadcast.
 
 ## `tables_test.py` - managing the tables (J.4.4, J.5.2)
 
@@ -128,10 +125,9 @@ second peer and the next broadcast reaches it; a write that drops this BBMD's
 own entry gets an Error and the table is unchanged.
 
 Between the write and ReinitializeDevice, `Changes_Pending` reads TRUE and the
-old table is still in force (cl. 12.56.38). This was a known gap until the
-Stack Pin moved to `6.x` @ `29b83de6` (stack #3930); it is a counted check now.
+old table is still in force (cl. 12.56.38).
 
-## `failure_modes_test.py` - Failure Modes
+## `failure_modes_test.py` - when it fails
 
 - **A foreign device goes silent** (J.5.2.3). It registers with TTL 30 s (the
   shortest K.6.6 requires) and never re-registers. 40 s later it is still in
@@ -177,8 +173,8 @@ gave the same results.
 
 Rows dropped at the move to stack `6.x` @ `64b2cfac5`: "the three BBMD table
 properties not enabled" and "`BACnet_IP_Mode` always `bbmd`" mutated code
-`main.cpp` no longer has - `SetBBMD` does both now (stack #2548, #3317). Those
-checks are pinned to the stack instead, below.
+`main.cpp` no longer has - `SetBBMD` does both. Those checks are pinned to the
+stack instead, below.
 
 Run 2026-10-15 against stack `6.x` @ `64b2cfac5`. The `main.cpp` mutation on the
 Windows static build; the stack mutations on the Linux (WSL2) build, which
@@ -188,18 +184,17 @@ rebuild. Each was restored afterwards and the full suite passed again on both.
 | Without | Script | Result |
 |---|---|---|
 | ReinitializeDevice callback not registered (`main.cpp`) | `failure_modes_test.py` | 19/25 - the `BBMD_Accept_FD_Registrations` write is answered Abort, `Changes_Pending` stays FALSE, ACTIVATE_CHANGES is refused, and registrations are still accepted |
-| Stack #3321: a FALSE `BBMD_Accept_FD_Registrations` not enforced (`BACnetDataLinkIPv4.cpp`) | `failure_modes_test.py` | 24/25 - the registration after ACTIVATE_CHANGES is accepted (`X'0000'`) instead of NAKed `X'0030'` |
-| Stack #3651/#2547: a same-subnet Forwarded-NPDU passed to no foreign device (`BACnetBBMD.cpp`, the old #467 early return) | `forwarding_test.py` | 13/14 - with the peers at the shared LAN address F2 receives nothing |
-| Stack #2548: `SetBBMD` leaves `BACnet_IP_Mode` `normal` (`BACnetDBDevice.cpp`) | `tables_test.py` | 20/21 - `BACnet_IP_Mode` reads `normal` (0) |
-| Stack #3317: `SetBBMD` does not enable the three BBMD properties (`BACnetDBDevice.cpp`) | `tables_test.py` | 15/21 - ReadProperty and WriteProperty of `BBMD_Broadcast_Distribution_Table` get unknown-property, so the second peer is never added |
+| Stack: a FALSE `BBMD_Accept_FD_Registrations` not enforced | `failure_modes_test.py` | 24/25 - the registration after ACTIVATE_CHANGES is accepted (`X'0000'`) instead of NAKed `X'0030'` |
+| Stack: a same-subnet Forwarded-NPDU passed to no foreign device | `forwarding_test.py` | 13/14 - with the peers at the shared LAN address F2 receives nothing |
+| Stack: `SetBBMD` leaves `BACnet_IP_Mode` `normal` | `tables_test.py` | 20/21 - `BACnet_IP_Mode` reads `normal` (0) |
+| Stack: `SetBBMD` does not enable the three BBMD properties | `tables_test.py` | 15/21 - ReadProperty and WriteProperty of `BBMD_Broadcast_Distribution_Table` get unknown-property, so the second peer is never added |
 | | `failure_modes_test.py` | 20/25 - `BBMD_Accept_FD_Registrations` is unknown-property, so it cannot be read, written or activated |
 
-At that pin the BDT-pending check was a `[KNOWN GAP]`, not counted (stack
-#3930). Since the Stack Pin moved to `6.x` @ `29b83de6` it passes and is a
-counted check, so `tables_test.py` has 22 checks.
+The BDT-pending check is counted from stack `6.x` @ `29b83de6` on, so
+`tables_test.py` has 22 checks.
 
 Run 2026-10-15 with `common/` 3.4.0, on the Linux (WSL2) build, restored afterwards:
 
 | Without | Script | Result |
 |---|---|---|
-| `common/` 3.4.0's own-address broadcast rewrite in `HelperSendMessage` (`common/CASExampleHelper.cpp`, i.e. 3.3.0 behaviour) | `forwarding_test.py` | 14/15 - B's local re-broadcast never reaches the subnet broadcast address |
+| `common/` 3.4.0's own-address broadcast rewrite in `HelperSendMessage` (`common/CASExampleHelper.cpp`) | `forwarding_test.py` | 14/15 - B's local re-broadcast never reaches the subnet broadcast address |

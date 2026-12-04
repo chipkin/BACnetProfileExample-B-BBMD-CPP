@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 # Public-domain example code (CC0) - see ../LICENSE.
-"""Failure Modes: what the BBMD does when a foreign device goes silent, when its Foreign
+"""When it fails: what the BBMD does when a foreign device goes silent, when its Foreign
 Device Table is full, when a stranger asks it to forward, and when it is not a BBMD.
 
   1. A foreign device goes silent (J.5.2.3). It registers with a Time-to-Live of 30 s -
