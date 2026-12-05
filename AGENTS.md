@@ -64,7 +64,7 @@ commands above.
 ## Run
 
 ```bash
-./build/BACnetExampleBBBMD [--port 47808] [--deviceID 389020] [--deviceName "Chipkin Example B-BBMD"] [--bdt <ip>[:<port>][/<mask>]]... [--no-bbmd]   # Linux/macOS
+./build/BACnetExampleBBBMD [--port 47808] [--deviceID 389020] [--deviceName "Chipkin Example B-BBMD"] [--dcc-password <string>] [--xml] [--bdt <ip>[:<port>][/<mask>]]... [--no-bbmd]   # Linux/macOS
 .\build\Release\BACnetExampleBBBMD.exe [same options]   # Windows
 ```
 
@@ -79,16 +79,18 @@ Interactive keys while running: `h` help, `q` quit, up/down nudge Analog Input 1
   require (Annex L.7 gives it to B-ACDC and B-ACCR only; README and PICS say so).
   Expose **every required property** of each object for Protocol_Revision 30. Do
   not add COV, alarms, scheduling, or trending.
-- `main.cpp` sections: 1 configuration, 2 the `--bdt` command line, 3 Get
-  callbacks, 4 Set callbacks, 5 DeviceCommunicationControl and
-  `PasswordAccepted()`, 6 ReinitializeDevice, 7 `SetUpBbmd()`, 8 `main()`. The
-  BBMD part is 2, 6 and 7.
+- `main.cpp` sections: 1 configuration, 2 the `--bdt` command line (and
+  `PrintExampleOptions()`, the `--help` text for `--bdt` / `--no-bbmd`), 3 Get
+  callbacks, 4 Set callbacks, 5 DeviceCommunicationControl, 6
+  ReinitializeDevice, 7 `SetUpBbmd()`, 8 `main()`. The BBMD part is 2, 6 and 7.
 - Copy source: the objects, the Get/Set callbacks (sections 3 and 4) and the
   DeviceCommunicationControl callback (section 5) are the B-ASC-CPP example's
-  code; keep them in step with it. One difference: the password is the
-  compile-time `DCC_PASSWORD`, not `--dcc-password` (the series' CLI options are
-  an open owner decision), and `PasswordAccepted()` also guards
-  ReinitializeDevice. Use `PasswordAccepted()` for any password compare.
+  code; keep them in step with it. The password comes from `--dcc-password`
+  (`g_dccPassword`, default "" = none) and also guards ReinitializeDevice. Use
+  `CASExampleHelper::PasswordMatches()` for any password compare.
+- `--help` lists every option the example reads: the shared ones from
+  `HandleHelpAndVersionArgs`, this example's own from `PrintExampleOptions()`
+  (registered with `SetExampleOptionsHelp`). A new option goes in both.
 - **The BBMD function is the stack's job.** Do not write forwarding logic. The
   application only configures the tables (`--bdt`, in `SetUpBbmd()`) and hands
   the port over with `SetBBMD`, which also makes `BACnet_IP_Mode` read `bbmd`

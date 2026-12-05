@@ -19,7 +19,7 @@ capability the profile exists for - forwards broadcasts between subnets as a
 
 > **Versions:** this document describes **example v1.3.1**, built and verified
 > against **CAS BACnet Stack 6.0.23** (`6.x` @ `1e7dffe2b`), at
-> **Protocol_Revision 30**, with the vendored `common/` helper at **v3.6.1**.
+> **Protocol_Revision 30**, with the vendored `common/` helper at **v3.7.0**.
 > Running the example prints all three - if what it prints disagrees with this
 > line, trust the program and check `CHANGELOG.md`.
 
@@ -148,8 +148,8 @@ claims only B-BBMD, demonstrating the BBMD function on a small device.
 ### BIBBs (BACnet Interoperability Building Blocks)
 
 B-BBMD requires five BIBBs; NM-BBMDC-B is the profile's defining one. This
-example also supports DM-DCC-B, which B-BBMD does not require (Annex L.7 gives
-it only to B-ACDC and B-ACCR).
+example also supports one extra, DM-DCC-B, which B-BBMD does not require (Annex
+L.7 gives it only to B-ACDC and B-ACCR).
 
 | BIBB | Description | Supported |
 |------|-------------|:---------:|
@@ -158,7 +158,7 @@ it only to B-ACDC and B-ACCR).
 | [DM-DDB-B](https://bacnetstack.com/documentation/bibbs/dm-ddb-b/) | Device Management - Dynamic Device Binding - B | ✅ |
 | [DM-DOB-B](https://bacnetstack.com/documentation/bibbs/dm-dob-b/) | Device Management - Dynamic Object Binding - B | ✅ |
 | [NM-BBMDC-B](https://bacnetstack.com/documentation/bibbs/nm-bbmdc-b/) | Network Management - Broadcast Management Device Configuration - B | ✅ |
-| [DM-DCC-B](https://bacnetstack.com/documentation/bibbs/dm-dcc-b/) | Device Management - DeviceCommunicationControl - B (not required by B-BBMD) | ✅ |
+| [DM-DCC-B](https://bacnetstack.com/documentation/bibbs/dm-dcc-b/) | Device Management - DeviceCommunicationControl - B (extra, not required by B-BBMD) | ✅ |
 
 **Deliberately NOT included** - a B-BBMD does not require them:
 ReadPropertyMultiple, SubscribeCOV, alarms and events, scheduling, and
@@ -172,12 +172,12 @@ trending.
 | WriteProperty | Accepts writes to the three commandable outputs (DS-WP-B). |
 | Who-Is / I-Am | Answers Who-Is with I-Am, and broadcasts an I-Am on start-up (DM-DDB-B). |
 | Who-Has / I-Have | Answers Who-Has with I-Have (DM-DOB-B). |
-| DeviceCommunicationControl | Stops/resumes communication, with an optional password (DM-DCC-B). |
+| DeviceCommunicationControl | Stops/resumes communication, with an optional password (DM-DCC-B, extra). |
 | ReinitializeDevice | ACTIVATE_CHANGES and WARMSTART only: what makes a written BDT or `BBMD_Accept_FD_Registrations` effective (cl. 12.56.38, 12.56.39). Other states are refused. Same optional password as DeviceCommunicationControl. |
 | BBMD (Annex J BVLL: Forwarded-NPDU, Distribute-Broadcast-To-Network, Register-Foreign-Device, Read-BDT, Read-FDT, Delete-FDT-Entry; Write-BDT answered with NAK X'0010') | Handled entirely by the stack once the Network Port is handed over with `SetBBMD` (NM-BBMDC-B). The BDT is configured with `--bdt` at start-up, or by WriteProperty of `BBMD_Broadcast_Distribution_Table`. |
 
-The DeviceCommunicationControl and ReinitializeDevice password is
-`DCC_PASSWORD` in `main.cpp`: empty (accept any request) as shipped.
+The DeviceCommunicationControl and ReinitializeDevice password is set with
+`--dcc-password` (see Run): empty (accept any request) by default.
 
 More: [DeviceCommunicationControl](https://bacnetstack.com/documentation/using-the-stack/device-communication-control/),
 [ReinitializeDevice](https://bacnetstack.com/documentation/using-the-stack/reinitialize-device/)
@@ -297,7 +297,7 @@ Expected output:
 ```
 BACnet B-BBMD (BACnet Broadcast Management Device) Example - C++ v1.3.1
 CAS BACnet Stack version: 6.0.23.0
-Common helper (common/) version: 3.6.1
+Common helper (common/) version: 3.7.0
 FYI: Listening for BACnet/IP on UDP port 47808 (Network Port 1).
 FYI: this device is a BBMD. Broadcast Distribution Table:
       [0] 192.168.3.64:47808  mask 255.255.255.255   <- this device
@@ -340,6 +340,7 @@ firewall. To use a different port, pass `--port` (see below).
 | `--port <n>` | `47808` | UDP port to listen on (BACnet/IP). |
 | `--deviceID <n>` | `389020` | The device's BACnet instance number (BACnet requires this to be configurable). |
 | `--deviceName <text>` | `Chipkin Example B-BBMD` | The Device object's `Object_Name`: 1..255 bytes, no control characters. It must be unique across the BACnet internetwork, so give every unit its own - BACnet requires it to be configurable, like the instance. An invalid value prints a warning and keeps the default. |
+| `--dcc-password <string>` | `""` (none) | The password DeviceCommunicationControl and ReinitializeDevice require. Empty accepts any request. It crosses the wire in plaintext: a guard against accidents, not security. |
 | `--bdt <ip>[:<port>][/<mask>]` | none | A peer BBMD for the Broadcast Distribution Table; repeat once per peer. Port defaults to 47808, mask to `255.255.255.255` (two-hop). This device's own entry is added for you. |
 | `--xml` | off | Print every received and sent BACnet message as an indented XML block instead of a one-line summary - very verbose, for protocol debugging. |
 | `--no-bbmd` | off | Start as a plain BACnet/IP device (`BACnet_IP_Mode` = `normal`), not a BBMD. |
@@ -435,6 +436,12 @@ proves, and the run that showed each check fails without its feature, is in
   FALSE and activated with ReinitializeDevice ACTIVATE_CHANGES refuses every
   registration (NAK X'0030') until it is written TRUE again; and `--no-bbmd`
   answers every BBMD message with the NAK Annex J requires of a non-BBMD.
+- **The extra, DM-DCC-B** (`dcc_test.py`): started with `--dcc-password`, a
+  wrong or missing password is refused with `password-failure` (ReinitializeDevice
+  too), the deprecated `disable` with `service-request-denied`;
+  `disable-initiation` and `enable` with the right password are accepted, and
+  the device keeps answering reads and Who-Is. Started without it, no password
+  is needed.
 - **Two BBMDs on one subnet** (`forwarding_test.py`): peered at the shared LAN
   address, B still passes A's Forwarded-NPDU to its foreign device (J.4.5).
 

@@ -50,7 +50,7 @@ superset of B-GENERAL's, a conformant B-BBMD device also satisfies
 | DS-WP-B | Data Sharing - WriteProperty - B |
 | DM-DDB-B | Device Management - Dynamic Device Binding - B |
 | DM-DOB-B | Device Management - Dynamic Object Binding - B |
-| DM-DCC-B | Device Management - DeviceCommunicationControl - B (supported; not required by B-BBMD) |
+| DM-DCC-B | Device Management - DeviceCommunicationControl - B (supported; extra, not required by B-BBMD) |
 | NM-BBMDC-B | Network Management - Broadcast Management Device Configuration - B |
 
 No other BIBBs are supported. In particular this device does **not** support
@@ -67,8 +67,8 @@ scheduling (SCHED-*), or trending (T-*).
 | I-Am | **yes** | - |
 | Who-Has | no | **yes** |
 | I-Have | **yes** | - |
-| DeviceCommunicationControl | no | **yes** |
-| ReinitializeDevice | no | **yes** - ACTIVATE_CHANGES and WARMSTART only (they make a written BDT effective, cl. 12.56.38); other states are refused with `optional-functionality-not-supported`. Same optional password as DeviceCommunicationControl (none as shipped). |
+| DeviceCommunicationControl | no | **yes** (extra: DM-DCC-B, not required by B-BBMD). Optional password, set with `--dcc-password` (none by default). |
+| ReinitializeDevice | no | **yes** - ACTIVATE_CHANGES and WARMSTART only (they make a written BDT effective, cl. 12.56.38); other states are refused with `optional-functionality-not-supported`. Same optional password as DeviceCommunicationControl (`--dcc-password`; none by default). |
 | Register-Foreign-Device (Annex J) | no | **yes** (accepted into the FDT; NAK `X'0030'` when its 128 entries are full) |
 | Read-Broadcast-Distribution-Table (Annex J) | no | **yes** |
 | Read-Foreign-Device-Table (Annex J) | no | **yes** |

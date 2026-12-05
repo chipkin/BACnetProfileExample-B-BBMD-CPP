@@ -7,7 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--dcc-password <string>`** sets the DeviceCommunicationControl and
+  ReinitializeDevice password at start-up (default "": none required). It
+  replaces the `DCC_PASSWORD` constant in `main.cpp`. When one is set, the
+  console says so (not what it is).
+- **`tests/dcc_test.py`**: DM-DCC-B (an extra B-BBMD does not require) with
+  `--dcc-password` end to end - a wrong or missing password is refused with
+  SECURITY / PASSWORD_FAILURE (ReinitializeDevice too), the deprecated DISABLE
+  with SERVICE_REQUEST_DENIED, DISABLE_INITIATION and ENABLE are accepted and
+  the device keeps answering; without the option no password is needed.
+
 ### Changed
+
+- `common/` updated to 3.7.0 (shared password check, `--help` hook).
+- **`--help` lists every option the example reads**, `--dcc-password` and this
+  example's own `--bdt` / `--no-bbmd` included: `PrintExampleOptions()` is
+  registered with `CASExampleHelper::SetExampleOptionsHelp` instead of
+  `main()` re-scanning the command line after the shared help.
+- **The password compare is `CASExampleHelper::PasswordMatches()`** (common/
+  3.7.0) for both DeviceCommunicationControl and ReinitializeDevice; the local
+  `PasswordAccepted()` is gone.
+- `tests/discovery_test.py` describes the three Network Port reads it checks by
+  name instead of citing issue numbers.
 
 - Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
 - **README in the series order:** "What is the B-BBMD profile?" comes first
@@ -30,9 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`main.cpp` sections are numbered 1..8** by what they do, and the file header
   says which sections are the BBMD part (2, 6 and 7). The `--bdt` parsing moved
   after the configuration section. Section titles no longer name other examples.
-- **One password check:** `PasswordAccepted()` compares the password for
-  DeviceCommunicationControl and, now, ReinitializeDevice. The password is still
-  `DCC_PASSWORD` in `main.cpp` (empty as shipped, so nothing changes on the wire).
+- **One password for DeviceCommunicationControl and ReinitializeDevice:** the
+  same check now guards both (see `--dcc-password` above).
 - **Plain words instead of undefined terms** ("Simulation", "Failure Mode",
   "Peer", "Profile Function"); the README defines the Wire Tests.
 - Private stack issue links, history notes and stack source file names are gone

@@ -95,8 +95,8 @@
 //
 // Interactive keys (handled by the shared helper): h = help, q = quit,
 // up/down = nudge Analog Input 1 by +/-1.1. Command line: --port <n>,
-// --deviceID <n>, --deviceName <text>, --xml, --bdt <ip>[:<port>][/<mask>]
-// (repeatable), --no-bbmd.
+// --deviceID <n>, --deviceName <text>, --dcc-password <string>, --xml,
+// --bdt <ip>[:<port>][/<mask>] (repeatable), --no-bbmd.
 //
 // All the UDP/stack plumbing lives in common/CASExampleHelper so this file can
 // stay focused on the BACnet logic.
@@ -177,13 +177,14 @@ static const char* DEVICE_DESCRIPTION =
 static const char* VENDOR_NAME = "Chipkin Automation Systems";
 static const char* MODEL_NAME = "CAS BACnet Stack Example - B-BBMD";
 
-// DeviceCommunicationControl and ReinitializeDevice password. A management
-// station may include a password with either request; the device accepts the
-// command only if it matches. "" = no password required (accept any request). Set
-// this to your device's secret before shipping. It crosses the wire in PLAINTEXT -
-// a guard against accidents, not a security boundary. PasswordAccepted() in
-// section 5 does the compare.
-static const char* DCC_PASSWORD = "";  // "" = no password required
+// DeviceCommunicationControl password. A management station may include a password
+// with a DeviceCommunicationControl (or ReinitializeDevice) request; the device
+// accepts the command only if it matches. Empty = accept any request (no password
+// required). The default is empty; `--dcc-password <string>` sets it at start-up
+// (main() below). It crosses the wire in PLAINTEXT - a guard against accidents, not
+// a security boundary. In your product, set it from your own configuration.
+static const char* DEFAULT_DCC_PASSWORD = "";  // "" = no password required
+static const char* g_dccPassword = DEFAULT_DCC_PASSWORD;
 
 static std::string g_firmwareRevision;
 
@@ -380,6 +381,18 @@ static bool ParseBdtArgument(const char* text, BdtCommandLineEntry* entry) {
 // device performs the BBMD function at all (--no-bbmd turns it off).
 static std::vector<BdtCommandLineEntry> g_bdtCommandLineEntries;
 static bool g_isBbmd = true;
+
+// This example's own options. The shared helper parses and lists only the options
+// every example has; main() parses these two, and --help prints this text after
+// the shared list (CASExampleHelper::SetExampleOptionsHelp).
+static void PrintExampleOptions() {
+    printf("  --bdt <ip>[:<port>][/<mask>]\n");
+    printf("                    A peer BBMD for the Broadcast Distribution Table. Repeat it\n");
+    printf("                    once per peer. Port defaults to 47808; mask defaults to\n");
+    printf("                    255.255.255.255 (two-hop). This device's own entry is added\n");
+    printf("                    for you (two-hop), unless you list its address yourself.\n");
+    printf("  --no-bbmd         Start as a plain BACnet/IP device, not a BBMD.\n");
+}
 
 // -----------------------------------------------------------------------------
 // 3. Property Get callbacks: answer a client's ReadProperty
@@ -908,29 +921,6 @@ bool SetPropertyNull(const uint32_t deviceInstance, const uint16_t objectType,
 // the SetProperty* callbacks, which fall back to write-access-denied.
 // -----------------------------------------------------------------------------
 
-// The password check both DeviceCommunicationControl and ReinitializeDevice
-// (section 6) use. A device with no configured password (DCC_PASSWORD == "")
-// accepts any request. The stack hands over the password with its length; compare the length
-// first, then the bytes - never strcmp a BACnet CharacterString, which may
-// legitimately contain a NUL. The byte loop does not stop at the first wrong
-// byte, but do not read it as a security measure: the password crosses the wire
-// in PLAINTEXT, so it is a guard against accidents, not a security boundary. If
-// you need real protection, use BACnet/SC.
-static bool PasswordAccepted(const char* password, uint32_t passwordLength) {
-    const uint32_t requiredLength = (uint32_t)strlen(DCC_PASSWORD);
-    if (requiredLength == 0) {
-        return true; // no password required
-    }
-    if (password == NULL || passwordLength != requiredLength) {
-        return false;
-    }
-    unsigned diff = 0;
-    for (uint32_t i = 0; i < requiredLength; ++i) {
-        diff |= (unsigned)((unsigned char)password[i] ^ (unsigned char)DCC_PASSWORD[i]);
-    }
-    return diff == 0;
-}
-
 // DeviceCommunicationControl (DM-DCC-B).
 //
 //   enableDisable: 0 = enable (resume), 1 = disable (stop initiating AND
@@ -953,8 +943,9 @@ bool DeviceCommunicationControl(const uint32_t deviceInstance, const uint8_t ena
         return false;
     }
     // On a mismatch, password-failure: the stack pairs that code with Error Class
-    // SECURITY (clause 16.1.1.3.1).
-    if (!PasswordAccepted(password, passwordLength)) {
+    // SECURITY (clause 16.1.1.3.1). The password crosses the wire in plaintext:
+    // a guard against accidents, not a security boundary.
+    if (!CASExampleHelper::PasswordMatches(password, passwordLength, g_dccPassword)) {
         printf("DeviceCommunicationControl: REJECTED (password failure)\n");
         *errorCode = ERROR_CODE_PASSWORD_FAILURE;
         return false;
@@ -992,8 +983,8 @@ bool DeviceCommunicationControl(const uint32_t deviceInstance, const uint8_t ena
 // and does that itself when we return true; this example holds no state of its
 // own to apply. The process is not restarted: "warm start" here means "apply
 // the pending changes". Other states (COLDSTART, the backup/restore ones) are
-// refused. The password is the DeviceCommunicationControl one (DCC_PASSWORD,
-// checked by PasswordAccepted() in section 5). Set *errorCode on every false
+// refused. The password is the DeviceCommunicationControl one (--dcc-password,
+// g_dccPassword in section 1). Set *errorCode on every false
 // return: left unset, the stack answers SERVICES / service-request-denied.
 //
 // The application does NOT call BACnetStack_ActivateNetworkPortPendingChanges
@@ -1015,7 +1006,8 @@ bool ReinitializeDevice(const uint32_t deviceInstance, const uint32_t reinitiali
         *errorCode = ERROR_CODE_OPTIONAL_FUNCTIONALITY_NOT_SUPPORTED;
         return false;
     }
-    if (!PasswordAccepted(password, passwordLength)) {
+    // Same password as DeviceCommunicationControl; it crosses the wire in plaintext.
+    if (!CASExampleHelper::PasswordMatches(password, passwordLength, g_dccPassword)) {
         printf("ReinitializeDevice: REJECTED (password failure)\n");
         *errorCode = ERROR_CODE_PASSWORD_FAILURE;
         return false;
@@ -1227,31 +1219,20 @@ int main(int argc, char** argv) {
     // --- Command line + version --------------------------------------------
     // --help / --version print and exit, so handle them before we bind a socket
     // or touch the stack.
-    // The help lists only the options this example reads: no --dcc-password (the
-    // DeviceCommunicationControl / ReinitializeDevice password is DCC_PASSWORD in
-    // this file, not a command-line option), and --deviceName (read below).
+    // The help lists exactly the options this example reads: --dcc-password (a
+    // B-BBMD here executes DeviceCommunicationControl and ReinitializeDevice),
+    // --deviceName and --xml (below), and its own --bdt / --no-bbmd
+    // (PrintExampleOptions(), section 2).
+    CASExampleHelper::SetExampleOptionsHelp(PrintExampleOptions);
     if (CASExampleHelper::HandleHelpAndVersionArgs(argc, argv, APP_NAME, APP_VERSION,
-                                                   false,   // no --dcc-password
+                                                   true,    // --dcc-password
                                                    true)) { // --deviceName
-        // The shared helper prints the options every example has; these two are
-        // this example's own.
-        for (int argumentIndex = 1; argumentIndex < argc; ++argumentIndex) {
-            if (strcmp(argv[argumentIndex], "--version") == 0) {
-                return 0;
-            }
-        }
-        printf("B-BBMD options:\n");
-        printf("  --bdt <ip>[:<port>][/<mask>]\n");
-        printf("                    A peer BBMD for the Broadcast Distribution Table. Repeat it\n");
-        printf("                    once per peer. Port defaults to 47808; mask defaults to\n");
-        printf("                    255.255.255.255 (two-hop). This device's own entry is added\n");
-        printf("                    for you (two-hop), unless you list its address yourself.\n");
-        printf("  --no-bbmd         Start as a plain BACnet/IP device, not a BBMD.\n");
         return 0;
     }
     const uint16_t port = CASExampleHelper::ParsePortArg(argc, argv, 47808);
     g_deviceInstance = CASExampleHelper::ParseDeviceIdArg(argc, argv, g_deviceInstance);
     g_deviceName = CASExampleHelper::ParseDeviceNameArg(argc, argv, DEVICE_NAME);
+    g_dccPassword = CASExampleHelper::ParseDccPasswordArg(argc, argv, DEFAULT_DCC_PASSWORD);
     CASExampleHelper::ParseXmlLogArg(argc, argv); // --xml: dump every RX/TX frame as XML instead of one line (off by default)
     for (int argumentIndex = 1; argumentIndex < argc; ++argumentIndex) {
         if (strcmp(argv[argumentIndex], "--no-bbmd") == 0) {
@@ -1271,6 +1252,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     CASExampleHelper::PrintVersion(APP_NAME, APP_VERSION);
+    if (g_dccPassword[0] != '\0') {
+        // Say THAT a password is set, never what it is.
+        printf("FYI: DeviceCommunicationControl and ReinitializeDevice require a password (--dcc-password).\n");
+    }
 
     // --- Bind the BACnet/IP socket -----------------------------------------
     if (!CASExampleHelper::SetupUDP(port)) {

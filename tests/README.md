@@ -18,7 +18,7 @@ Build the example (README "Build"), then from the repository root:
 python3 tests/run_wire_tests.py --exe build/BACnetExampleBBBMD
 ```
 
-It runs the five scripts below one after another and ends with
+It runs the six scripts below one after another and ends with
 `ALL WIRE TESTS PASSED` (exit 0) or the scripts that failed, after about two
 minutes. Each script also runs on its own with the same `--exe` / `--port`
 options; `--port` (default 47837) moves the whole set of UDP ports (each script
@@ -82,10 +82,9 @@ instance at `--port`, a BBMD with no peers, started several times over:
    at start-up.
 3. **Limits**: an empty or a 256-byte `--deviceName` prints a warning and keeps
    the default; a 255-byte one is served whole.
-4. **`--help`** lists `--port`, `--deviceID`, `--deviceName`, `--xml`, `--bdt` and
-   `--no-bbmd`, and not `--dcc-password` (the DeviceCommunicationControl /
-   ReinitializeDevice password is `DCC_PASSWORD` in `main.cpp`); with `--xml` the
-   console shows each frame as an XML block.
+4. **`--help`** lists `--port`, `--deviceID`, `--deviceName`, `--dcc-password`,
+   `--xml`, `--bdt` and `--no-bbmd`; with `--xml` the console shows each frame as
+   an XML block. `dcc_test.py` checks what `--dcc-password` does.
 
 ## `forwarding_test.py` - what a B-BBMD is for (NM-BBMDC-B, J.4.5)
 
@@ -149,6 +148,31 @@ old table is still in force (cl. 12.56.38).
   gets a SimpleACK, `Changes_Pending` reads FALSE, and the next
   Register-Foreign-Device gets NAK `X'0030'`; written TRUE and activated again,
   a registration is accepted.
+
+## `dcc_test.py` - DeviceCommunicationControl, with a password (DM-DCC-B, an extra)
+
+B-BBMD does not require DM-DCC-B; the example carries it as an extra (`main.cpp`
+section 5). The BBMD initiates nothing after its start-up I-Am, so there is no
+message to watch stop; the test checks what a management station sees.
+ReinitializeDevice (section 6) takes the same password.
+
+1. Started with `--dcc-password olive`: the console says a password is required,
+   and does not print it.
+2. **When it fails:** DISABLE_INITIATION with a wrong password, and with none ->
+   Error SECURITY / PASSWORD_FAILURE (4/26) (cl. 16.1.1.3.1); the deprecated
+   DISABLE with the right password -> Error SERVICES / SERVICE_REQUEST_DENIED
+   (5/29); ReinitializeDevice ACTIVATE_CHANGES with a wrong password -> SECURITY /
+   PASSWORD_FAILURE. The device still answers a ReadProperty.
+3. **DISABLE_INITIATION** with the right password -> SimpleACK, and the console
+   shows it; a ReadProperty and a Who-Is are still answered (cl. 16.1.2).
+4. **ENABLE** with the right password -> SimpleACK; the device answers.
+   ReinitializeDevice ACTIVATE_CHANGES with the right password -> SimpleACK.
+5. Started without `--dcc-password`: ENABLE with no password -> SimpleACK.
+
+Mutation (2026-12-05, Windows): with `main()` not storing the `--dcc-password`
+value (`g_dccPassword` stays ""), 11/15 - the start-up line is missing, and the
+wrong / missing password DISABLE_INITIATION and the wrong-password
+ReinitializeDevice are accepted (SimpleACK) instead of PASSWORD_FAILURE.
 
 ## Each check fails without its feature
 
