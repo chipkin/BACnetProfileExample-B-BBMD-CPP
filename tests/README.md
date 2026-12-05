@@ -5,7 +5,7 @@ when its BBMD function - carrying broadcasts between BBMDs - is removed.
 They put hand-built Annex J frames on the wire and check the octets that come
 back. They are written against the series' shared harness in
 [`../wiretest/`](../wiretest/README.md) (vendored, like `common/`, version
-0.6.0); everything specific to this BBMD is here. Foreign devices are
+0.7.0); everything specific to this BBMD is here. Foreign devices are
 `wiretest.Client`s, so the same socket registers, broadcasts and sends
 ReadProperty / WriteProperty / ReinitializeDevice. Python 3 standard library only - nothing to
 `pip install`.
