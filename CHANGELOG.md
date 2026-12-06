@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI: the checkout no longer leaves the access token in `.git/config`
   (`persist-credentials: false`). The Wire Tests step's comment no longer uses
   internal terms.
+- docs/PICS.md gives Firmware Revision 6.1.2.0, the stack this example is built
+  on.
 
 ### Fixed
 
@@ -86,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stack 6.1.2 the lengths must be exactly 6 and 4, and any other length makes
   `AddBDTEntry` return false. `main.cpp`, TUTORIAL and AGENTS.md now say so.
 - TUTORIAL's table of contents linked a "Three traps" heading that is "Two traps".
+- **The VeriBACnet projects match this build again**, so their 7.1.1 and 7.1.3
+  pass (they failed). The device snapshots are re-captured; the EPICS and IUT
+  descriptions give Firmware_Revision 6.1.2.0 (they had 6.0.23.0), and the
+  `--no-bbmd` EPICS lists the Network Port's three BBMD_* properties, which
+  stack 6.1.2 lists on every BACnet/IP port it can make a BBMD (Table 12-71.3,
+  footnote 4).
 
 ## [1.3.1] - 2026-11-02
 
