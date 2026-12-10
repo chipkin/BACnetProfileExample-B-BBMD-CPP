@@ -32,7 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/discovery_test.py` describes the three Network Port reads it checks by
   name instead of citing issue numbers.
 
-- Updated to CAS BACnet Stack 6.x `83e04a2d` (6.1.2, 2026-12-02).
+- Updated to CAS BACnet Stack 6.x `343774c8` (6.3.0, 2026-12-09). The PICS
+  Firmware Revision is now 6.3.0.0, and the VeriBACnet project (device snapshot,
+  EPICS and IUT description) is re-captured from the 6.3.0 build.
 - **README in the series order:** "What is the B-BBMD profile?" comes first
   (it takes in "Why BBMDs exist"), then the device, "The scenario" (with the run
   modes and "Two BBMDs on one host"), what it supports, build, run, verify and
