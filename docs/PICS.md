@@ -18,7 +18,7 @@ see [README.md](../README.md).
 | **Vendor Identifier** | 389 |
 | **Product Name** | CAS BACnet Stack Example - B-BBMD |
 | **Product Model Number** | CAS BACnet Stack Example - B-BBMD |
-| **Application Software Version** | 1.3.1 (`APP_VERSION` in `main.cpp`) |
+| **Application Software Version** | 1.4.0 (`APP_VERSION` in `main.cpp`) |
 | **Firmware Revision** | 6.3.0.0 (the CAS BACnet Stack version) |
 | **BACnet Protocol Version** | 1 |
 | **BACnet Protocol Revision** | 30 |
