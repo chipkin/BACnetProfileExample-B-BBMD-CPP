@@ -44,6 +44,9 @@ jobs:
         with:
           submodules: recursive
           token: ${{ secrets.CAS_STACK_PAT || github.token }}
+          # Don't leave the token in .git/config: the job then builds and runs
+          # the pull request's code, which could read it.
+          persist-credentials: false
 
       - name: Stack commit (recorded in metrics.json)
         id: stack
@@ -111,10 +114,10 @@ jobs:
           cat "${{ matrix.metrics }}"
           { echo '### metrics (${{ matrix.os }})'; echo '```json'; cat "${{ matrix.metrics }}"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      # The smoke test above only proves the binary starts. The Wire Tests prove the
-      # Profile Function: two instances of the example peer as BBMDs and Python-simulated
+      # The smoke test above only proves the binary starts. The Wire Tests prove it
+      # works as a BBMD: two instances of the example peer as BBMDs and Python-simulated
       # foreign devices exchange a Who-Is / I-Am through them, plus the table-management
-      # messages and the Failure Modes (tests/README.md). Linux only: the reference
+      # messages and the failure cases (tests/README.md). Linux only: the reference
       # platform for these tests (on Windows the example's socket drops datagrams under
       # load - TODO.md). Takes about two minutes.
       - name: Wire Tests (Linux)

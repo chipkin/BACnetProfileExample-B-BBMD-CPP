@@ -5,7 +5,7 @@ BBMD-specific encodings the shared harness does not know about.
 
 Everything runs on one host. Each example instance is a BBMD on its own UDP port; its
 own BDT entry is the host's LAN address (the address the example reads from the
-network adapter and reports as its Network Port IP_Address). Python Peers - foreign
+network adapter and reports as its Network Port IP_Address). The Python clients - foreign
 devices and stand-in peer BBMDs - are plain UDP sockets (wiretest.Endpoint).
 
     foreign device F1   LAN-IP : ephemeral   registered with A

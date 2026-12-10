@@ -18,8 +18,8 @@ see [README.md](../README.md).
 | **Vendor Identifier** | 389 |
 | **Product Name** | CAS BACnet Stack Example - B-BBMD |
 | **Product Model Number** | CAS BACnet Stack Example - B-BBMD |
-| **Application Software Version** | 1.3.1 (`APP_VERSION` in `main.cpp`) |
-| **Firmware Revision** | the linked CAS BACnet Stack version (6.0.23.0 at this Stack Pin) |
+| **Application Software Version** | 1.4.0 (`APP_VERSION` in `main.cpp`) |
+| **Firmware Revision** | 6.3.0.0 (the CAS BACnet Stack version) |
 | **BACnet Protocol Version** | 1 |
 | **BACnet Protocol Revision** | 30 |
 
@@ -50,7 +50,7 @@ superset of B-GENERAL's, a conformant B-BBMD device also satisfies
 | DS-WP-B | Data Sharing - WriteProperty - B |
 | DM-DDB-B | Device Management - Dynamic Device Binding - B |
 | DM-DOB-B | Device Management - Dynamic Object Binding - B |
-| DM-DCC-B | Device Management - DeviceCommunicationControl - B |
+| DM-DCC-B | Device Management - DeviceCommunicationControl - B (supported; extra, not required by B-BBMD) |
 | NM-BBMDC-B | Network Management - Broadcast Management Device Configuration - B |
 
 No other BIBBs are supported. In particular this device does **not** support
@@ -67,8 +67,8 @@ scheduling (SCHED-*), or trending (T-*).
 | I-Am | **yes** | - |
 | Who-Has | no | **yes** |
 | I-Have | **yes** | - |
-| DeviceCommunicationControl | no | **yes** |
-| ReinitializeDevice | no | **yes** - ACTIVATE_CHANGES and WARMSTART only (they make a written BDT effective, cl. 12.56.38); other states are refused with `optional-functionality-not-supported`. No password. |
+| DeviceCommunicationControl | no | **yes** (extra: DM-DCC-B, not required by B-BBMD). Optional password, set with `--dcc-password` (none by default). |
+| ReinitializeDevice | no | **yes** - ACTIVATE_CHANGES and WARMSTART only (they make a written BDT effective, cl. 12.56.38); other states are refused with `optional-functionality-not-supported`. Same optional password as DeviceCommunicationControl (`--dcc-password`; none by default). |
 | Register-Foreign-Device (Annex J) | no | **yes** (accepted into the FDT; NAK `X'0030'` when its 128 entries are full) |
 | Read-Broadcast-Distribution-Table (Annex J) | no | **yes** |
 | Read-Foreign-Device-Table (Annex J) | no | **yes** |
@@ -95,8 +95,8 @@ SubscribeCOV, and any alarm/event or scheduling service.
 
 Segmentation is **supported in both directions**
 (`Segmentation_Supported` = `segmented-both`), by the stack: at `6.x` @
-`1e7dffe2b` the customer build compiles `STACK_OPTION_SEGMENTATION` in (stack
-#2992), and this example keeps the stack's defaults - `Max_Segments_Accepted`
+`1e7dffe2b` the customer build compiles `STACK_OPTION_SEGMENTATION` in,
+and this example keeps the stack's defaults - `Max_Segments_Accepted`
 16 and `APDU_Segment_Timeout` 5000 ms. Table 12-13 footnote 1: "These
 properties are required if, and shall be present only if, segmentation of any
 kind is supported" - they are not rows in section 11 because its generator lists

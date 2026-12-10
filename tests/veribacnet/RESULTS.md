@@ -92,8 +92,8 @@ CAS BACnet Stack. The example's `--bdt` option takes IP addresses.
 | 7.3.2.10.5 Database_Revision after changing an Object_Name | SKIP | Only the Device's name can change, and only at start-up. |
 | 7.3.2.10.6 Database_Revision after changing an Object_Identifier | SKIP | No other object's identifier can change. |
 
-The run used no DeviceCommunicationControl password: the example has none (a
-source constant, empty), and it has no command-line option for one.
+The run used no DeviceCommunicationControl password: the example was started
+without `--dcc-password` (its default, "": none required).
 
 ## `--no-bbmd` mode (project `b-bbmd-cpp-no-bbmd`)
 

@@ -7,6 +7,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-09
+
+### Added
+
+- **`--dcc-password <string>`** sets the DeviceCommunicationControl and
+  ReinitializeDevice password at start-up (default "": none required). It
+  replaces the `DCC_PASSWORD` constant in `main.cpp`. When one is set, the
+  console says so (not what it is).
+- **`tests/dcc_test.py`**: DM-DCC-B (an extra B-BBMD does not require) with
+  `--dcc-password` end to end - a wrong or missing password is refused with
+  SECURITY / PASSWORD_FAILURE (ReinitializeDevice too), the deprecated DISABLE
+  with SERVICE_REQUEST_DENIED, DISABLE_INITIATION and ENABLE are accepted and
+  the device keeps answering; without the option no password is needed.
+
+### Changed
+
+- `common/` updated to 3.7.0 (shared password check, `--help` hook).
+- **`--help` lists every option the example reads**, `--dcc-password` and this
+  example's own `--bdt` / `--no-bbmd` included: `PrintExampleOptions()` is
+  registered with `CASExampleHelper::SetExampleOptionsHelp` instead of
+  `main()` re-scanning the command line after the shared help.
+- **The password compare is `CASExampleHelper::PasswordMatches()`** (common/
+  3.7.0) for both DeviceCommunicationControl and ReinitializeDevice; the local
+  `PasswordAccepted()` is gone.
+- `tests/discovery_test.py` describes the three Network Port reads it checks by
+  name instead of citing issue numbers.
+
+- Updated to CAS BACnet Stack 6.x `343774c8` (6.3.0, 2026-12-09). The PICS
+  Firmware Revision is now 6.3.0.0, and the VeriBACnet project (device snapshot,
+  EPICS and IUT description) is re-captured from the 6.3.0 build.
+- **README in the series order:** "What is the B-BBMD profile?" comes first
+  (it takes in "Why BBMDs exist"), then the device, "The scenario" (with the run
+  modes and "Two BBMDs on one host"), what it supports, build, run, verify and
+  the Wire Tests. The README names the `STACK_OPTION_PROFILE_B_BBMD` preset and
+  the two options this example needs on top of it.
+- **DM-DCC-B is marked as an extra.** B-BBMD requires five BIBBs; Annex L.7
+  gives DM-DCC-B only to B-ACDC and B-ACCR. The README, PICS, `main.cpp` and
+  AGENTS.md said B-BBMD required it.
+- **Links to the stack documentation on bacnetstack.com:** the profile and BIBB
+  pages, BBMD and foreign devices, the BBMD API, BACnet/IP practical notes,
+  DeviceCommunicationControl, ReinitializeDevice, building the examples and
+  presets, troubleshooting and debug logging, the new-device checklist, serving
+  property values, the property callbacks, the Network Port and the
+  `BACnetStack_Tick()` lifecycle. "What is BACnet?" now points to the BACnet
+  primer.
+- **The profile example table** links each profile to its bacnetstack.com page,
+  and names the stack issues blocked examples wait on without linking them.
+- **`main.cpp` sections are numbered 1..8** by what they do, and the file header
+  says which sections are the BBMD part (2, 6 and 7). The `--bdt` parsing moved
+  after the configuration section. Section titles no longer name other examples.
+- **One password for DeviceCommunicationControl and ReinitializeDevice:** the
+  same check now guards both (see `--dcc-password` above).
+- **Plain words instead of undefined terms** ("Simulation", "Failure Mode",
+  "Peer", "Profile Function"); the README defines the Wire Tests.
+- Private stack issue links, history notes and stack source file names are gone
+  from code comments, README, TUTORIAL, TODO and `tests/`.
+- `common/` 3.7.0 also keeps the device clock it hands the stack
+  (`SetClockOffsetSeconds`, `GetDeviceTime`), for the examples that execute
+  TimeSynchronization; this example does not, so nothing changes here.
+- `wiretest/` (the series' shared test harness) updated from 0.6.0 to 0.7.0. It
+  only adds helpers; the Wire Tests are unchanged.
+- CI: the checkout no longer leaves the access token in `.git/config`
+  (`persist-credentials: false`). The Wire Tests step's comment no longer uses
+  internal terms.
+- docs/PICS.md gives Firmware Revision 6.1.2.0, the stack this example is built
+  on.
+
+### Fixed
+
+- The DeviceCommunicationControl section header was cut off mid-sentence.
+- The DeviceCommunicationControl comments said an unset `errorCode` sends
+  `SERVICES` / `success(84)`. With stack 6.1.2 it sends `SECURITY` /
+  `password-failure`, and any code other than
+  optional-functionality-not-supported or service-request-denied goes out as
+  `SECURITY` / `password-failure`. The comment also referred to an accumulator
+  loop that was not there, and said "rev 24" where the device is revision 30.
+- A declined `Object_Name` reads back as `"Object <type>,<instance>"`, not
+  `"undefined"` (code comment and TUTORIAL).
+- `GetPropertyUnsignedInteger` no longer has a branch for the Network Port's
+  `APDU_Length`: the stack answers it for a BACnet/IP port.
+- `BACnetStack_AddBDTEntry` with a wrong length: `main.cpp` said the stack
+  ignores the length and AGENTS.md said the error shows up at `SetBBMD`. With
+  stack 6.1.2 the lengths must be exactly 6 and 4, and any other length makes
+  `AddBDTEntry` return false. `main.cpp`, TUTORIAL and AGENTS.md now say so.
+- TUTORIAL's table of contents linked a "Three traps" heading that is "Two traps".
+- **The VeriBACnet projects match this build again**, so their 7.1.1 and 7.1.3
+  pass (they failed). The device snapshots are re-captured; the EPICS and IUT
+  descriptions give Firmware_Revision 6.1.2.0 (they had 6.0.23.0), and the
+  `--no-bbmd` EPICS lists the Network Port's three BBMD_* properties, which
+  stack 6.1.2 lists on every BACnet/IP port it can make a BBMD (Table 12-71.3,
+  footnote 4).
+
 ## [1.3.1] - 2026-11-02
 
 Built on CAS BACnet Stack 6.x (`1e7dffe2b`).

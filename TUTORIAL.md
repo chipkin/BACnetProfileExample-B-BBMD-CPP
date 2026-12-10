@@ -6,11 +6,11 @@ the result for conformance, and what goes wrong when you get it subtly right.
 
 Read this once before you start changing `main.cpp`. The most expensive mistakes
 in this example are silent, and the BBMD-specific ones live in
-[Three traps worth knowing before you copy this](#three-traps-worth-knowing-before-you-copy-this).
+[Two traps worth knowing before you copy this](#two-traps-worth-knowing-before-you-copy-this).
 
 - [Extending the example](#extending-the-example)
 - [Configure it for your site](#configure-it-for-your-site)
-- [Three traps worth knowing before you copy this](#three-traps-worth-knowing-before-you-copy-this)
+- [Two traps worth knowing before you copy this](#two-traps-worth-knowing-before-you-copy-this)
 - [What each object type needs you to serve](#what-each-object-type-needs-you-to-serve)
 - [Who serves what: the application or the stack?](#who-serves-what-the-application-or-the-stack)
 - [Reviewing your device](#reviewing-your-device)
@@ -29,7 +29,8 @@ name, description, firmware revision, device name and the DeviceCommunicationCon
 password are all in the `CHANGE ALL OF THIS BEFORE YOU SHIP` block at the top of
 `main.cpp`, with a per-field note on each saying what to change it to. That block
 is the authoritative checklist; it is in the source rather than here so it cannot
-be skipped by someone who only reads the code.
+be skipped by someone who only reads the code. The full checklist for a new
+device: <https://bacnetstack.com/documentation/getting-started/new-device-checklist/>.
 
 **Add a second commandable or read-only object** - follow the same recipe as
 [B-ASC](https://github.com/chipkin/BACnetProfileExample-B-ASC-CPP)'s tutorial:
@@ -38,9 +39,8 @@ AND instance**, so a new instance falls through every one of them, the same trap
 described under [Who serves what](#who-serves-what-the-application-or-the-stack)
 below), add the object, serve its required properties, and diff its readback
 against the existing object of that type. This example's objects and
-WriteProperty machinery are deliberately identical to B-ASC's - see
-[AGENTS.md](AGENTS.md) for why, and change them in both places if you must
-change them at all.
+WriteProperty callbacks are the same as B-ASC's, so that tutorial applies as it
+stands.
 
 ## Configure it for your site
 
@@ -115,17 +115,14 @@ configuration setting read at start-up, as here.
 
 Both cost real debugging time and fail in misleading ways:
 
-**1. A BDT entry address is 6 octets, not 4 - and nothing checks this for you.**
+**1. A BDT entry address is 6 octets, not 4.**
 It is a BACnet/IP ("B/IP") address: the 4 IP octets followed by the **UDP port,
 high byte first** - the same layout the Network Port's `MAC_Address` uses.
-`AddBDTEntry` takes a length argument, but **the stack ignores it** and always
-copies 6 octets from your buffer; `AddBDTEntry` returns `true` even for a
-malformed entry. So the length argument protects nothing - the guarantee *you*
-must provide is that the buffer actually holds 6 octets (IP + port). Pass a
-4-octet buffer and the stack reads 2 bytes of adjacent memory as the port and
-silently forwards broadcasts to that garbage address. The safe habit: always
-build the address with a helper like `MakeBip` in `main.cpp` that lays out all
-6 octets.
+`AddBDTEntry` takes a length argument, which makes passing `4` look reasonable;
+it is not. The lengths are exact: 6 for the address and 4 for the mask. Any
+other length is refused - `AddBDTEntry` returns `false` and adds nothing - so
+check its result, as `main.cpp` does. The safe habit: build the address with a
+helper like `MakeBip` in `main.cpp` that lays out all 6 octets.
 
 **2. Populate the BDT *before* `SetBBMD`, and include this device's own entry.**
 Per Annex J a BBMD's BDT includes itself, and `SetBBMD` **requires** that entry
@@ -143,21 +140,17 @@ Error: Failed to UpdateHostBDTIndex, aborting BBMD setup
 The self-entry's port must be the port the device is actually listening on, so
 `main.cpp` builds it from `--port`, not a hardcoded `47808`.
 
-**No longer a trap: `SetBBMD` makes the port look like a BBMD.** It sets
+**Not a trap: `SetBBMD` makes the port look like a BBMD.** It sets
 `BACnet_IP_Mode` to `bbmd` and enables the `BBMD_Broadcast_Distribution_Table`,
-`BBMD_Foreign_Device_Table` and `BBMD_Accept_FD_Registrations` properties
-(stack #2548, #3317). Stacks up to and including 6.x @ `e6de4ffd` did
-neither, so code written against them serves `BACnet_IP_Mode` from a callback
-and calls `SetPropertyEnabled` for the three properties; both are now
-redundant, and this example does neither.
+`BBMD_Foreign_Device_Table` and `BBMD_Accept_FD_Registrations` properties, so
+the application neither serves `BACnet_IP_Mode` from a callback nor calls
+`SetPropertyEnabled` for the three properties.
 
 Also worth knowing: do not probe `GetBDTEntry` upwards until it fails. An
 out-of-range index is a genuine error to the stack and it logs one, so a probe
 loop prints a spurious error at the end of an otherwise healthy start-up -
 iterate a known count instead. And `GetBDTEntry` returns `uint32_t` (bytes
-written; `0` = failure), not `bool` - `if (!GetBDTEntry(...))` compiles but
-forces the `uint32_t` through a `bool` conversion the strict build (`/W4`)
-flags as `C4800`; compare the result to `0` explicitly.
+written; `0` = failure), not `bool`: compare the result to `0`.
 
 ## What each object type needs you to serve
 
@@ -173,6 +166,13 @@ It differs per type - this is the checklist, so you do not have to infer it:
 | Binary Output (commandable) | `Object_Name`, `Polarity`, `Relinquish_Default` | `Present_Value` / `Priority_Array` resolved by the stack from `GetPropertyEnumerated` / `GetPropertyBool` |
 | Multi-State Output (commandable) | `Object_Name`, `Number_Of_States`, `Relinquish_Default` | `Present_Value` / `Priority_Array` resolved by the stack from `GetPropertyUnsignedInteger` / `GetPropertyBool` |
 | Network Port | `Object_Name`, `Network_Type`, `Protocol_Level`, `Changes_Pending`, plus `IP_Address` / `IP_Subnet_Mask` / `IP_Default_Gateway` / `BACnet_IP_UDP_Port` | Nothing more for the BBMD: `SetBBMD` makes `BACnet_IP_Mode` read `bbmd` and enables the three BBMD properties, which the stack serves |
+
+The Network Port is the object people most often get wrong: the stack cannot know
+the host's IP address, so the port reports only the addressing your callbacks
+serve, and the stack builds the port's `MAC_Address` from `IP_Address` and
+`BACnet_IP_UDP_Port`. See
+[Network Port](https://bacnetstack.com/documentation/data-links/bacnet-ip/network-port/)
+on bacnetstack.com.
 
 ## Who serves what: the application or the stack?
 
@@ -208,7 +208,7 @@ rather than against "it looked fine in the explorer":
    (see [Keeping the PICS honest](#keeping-the-pics-honest) below). A ⚠ row is a
    required property nothing serves.
 2. Read **every** property listed for **every** object with a BACnet client, and
-   compare the value against the PICS. `"undefined"`, `no-units` and `0` are
+   compare the value against the PICS. `"Object <type>,<instance>"`, `no-units` and `0` are
    three shapes a missed callback takes.
 3. Diff a new object of a type against the existing one of that type. Anything
    that differs and shouldn't is a callback that matched on instance.
@@ -258,7 +258,7 @@ and not in `accepted`, comes out as a ⚠ row - that is a defect, not a feature.
 | Symptom | Cause / fix |
 |---------|-------------|
 | The app prints red `Error:` lines but the device works | **Usually expected - the stack's own debug logging.** Common benign ones: (1) the device receives its **own** broadcast I-Am and logs a decode cascade (*"Services is not supported service=[0]"* ... *"Failed to process the incoming NPDU"*) - any BACnet/IP device that listens for broadcasts hears itself; (2) a one-time *"UUID has not been set. A UUID must be set for the BACnetSC device to start."* - the stack starts a BACnet/SC datalink these IP-only examples never configure; (3) `Error occurred while sending the encoded packet` when a `--bdt` peer is unreachable; (4) `foreign device table is full ... refusing new entry` - the FDT holds 128 entries and the registration was refused with NAK X'0030', as Annex J.5.2.2 requires. |
-| `Error: Broadcast Distribution Table is not configured with host device entry` / `Error: Failed to UpdateHostBDTIndex, aborting BBMD setup` | Trap 1 or Trap 2 above: a 4-octet (not 6-octet) BDT address, or `SetBBMD` called before the BDT (including the self-entry) is fully populated. |
+| `Error: Broadcast Distribution Table is not configured with host device entry` / `Error: Failed to UpdateHostBDTIndex, aborting BBMD setup` | Trap 2 above: `SetBBMD` called before the BDT (including the self-entry) is fully populated. A 4-octet address (Trap 1) fails earlier, at `AddBDTEntry`, with `Error: Failed to add this device's own BDT entry`. |
 | `ReadProperty` of `BBMD_Broadcast_Distribution_Table` / `BBMD_Foreign_Device_Table` returns `unknown-property` | `SetBBMD` failed or was never called (it enables those properties), or the device was started with `--no-bbmd`. |
 | WriteProperty of `BBMD_Accept_FD_Registrations` is answered with Abort | No ReinitializeDevice callback is registered, so the written value could never be activated; register one (see `main.cpp`). |
 | CMake error: *"CAS BACnet Stack adapter not found under: ..."* | Submodules not initialized. Run `git submodule update --init --recursive` (or pass `-D CAS_STACK_DIR=...`). |

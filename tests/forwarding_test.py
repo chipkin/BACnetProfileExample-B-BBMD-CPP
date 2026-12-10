@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 # Public-domain example code (CC0) - see ../LICENSE.
-"""The Profile Function: a broadcast crosses two BBMDs (NM-BBMDC-B, Annex J.4.5).
+"""What a B-BBMD is for: a broadcast crosses two BBMDs (NM-BBMDC-B, Annex J.4.5).
 
 Starts two example instances, BBMD A (--port) and BBMD B (--port + 1), each listing the
 other in its BDT (two-hop, mask 255.255.255.255), and Python foreign devices F1 (registered
@@ -17,15 +17,15 @@ with A) and F2 (registered with B). Then:
   4. F1 does not get its own broadcast back (J.4.5: "except the originating node").
   5. Linux/macOS, where the broadcast can be captured: B re-broadcasts the
      Forwarded-NPDU on its own subnet (J.4.5, two-hop). The stack hands it to common/
-     addressed to B's own B/IP address with broadcast=true; common/ 3.4.0 sends that to
-     the subnet broadcast (up to 3.3.0 it went to B itself - stack #3933).
+     addressed to B's own B/IP address with broadcast=true; common/ sends that to the
+     subnet broadcast.
   6. K.6.6 minimums, on a third instance C: five peer BBMDs (Python sockets) each get the
      Forwarded-NPDU, and with five foreign devices registered, a broadcast from one
      reaches the other four.
   7. Two BBMDs on one IP subnet: with the peers listed at the LAN address (the same IP
      as B), B still retransmits A's Forwarded-NPDU to its foreign devices (J.4.5: "the
      BBMD merely retransmits the message directly to each foreign device currently in
-     the BBMD's FDT"). Stack #3651; 6.x @ e6de4ffd dropped it.
+     the BBMD's FDT").
 
     python3 tests/forwarding_test.py [--exe build/BACnetExampleBBBMD] [--port 47837]
 """
@@ -111,15 +111,14 @@ def two_bbmds(args):
                         f"{len(echoed)} copies" if echoed else "")
 
         # 5. B's local re-broadcast (two-hop). The stack hands it to common/ addressed to B's
-        #    own B/IP address with broadcast=true; common/ 3.4.0 HelperSendMessage sends a
-        #    broadcast addressed to its own socket to the subnet broadcast address (up to
-        #    3.3.0 it unicast it to B itself and this check failed - stack #3933).
+        #    own B/IP address with broadcast=true; common/ HelperSendMessage sends a
+        #    broadcast addressed to its own socket to the subnet broadcast address.
         if b_broadcasts:
             local = forwarded_who_is(b_broadcasts, foreign_1.mac, 2)
             wiretest.record(f"B re-broadcasts it on its own subnet ({broadcast_ip}:{port_b}, J.4.5)", local is not None,
                             local.describe() if local else
                             "nothing reached the subnet broadcast address (common/ older than 3.4.0 sends B's "
-                            "re-broadcast to B's own unicast address - stack #3933)")
+                            "re-broadcast to B's own unicast address)")
         else:
             print("      (B's local re-broadcast is captured on Linux/macOS only: Windows refuses a second "
                   "socket on B's port)")

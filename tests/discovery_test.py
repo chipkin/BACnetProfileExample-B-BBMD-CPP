@@ -19,9 +19,10 @@ Error, Reject or Abort, or no answer, fails the check: Property_List holds "one 
 identifier for each property that exists within the object" (135-2024 cl. 12.1.1.4.1),
 so a listed property the device cannot read is a defect, whoever owns it.
 
-The three reads named separately are the ones Explorer 4.23.2.0 found failing on
-Network Port 1 at stack 6.0.21 (B-SS-CPP issues #20, #21, #22); every example in the
-series has the same stack Network Port, so they are checked here too.
+The three reads named separately are Network Port properties a BACnet/IP port lists
+but a stack can fail to answer (Explorer 4.23.2.0 found all three failing at stack
+6.0.21): IP_DNS_Server, FD_BBMD_Address and FD_Subscription_Lifetime. Every example in
+the series has the same stack Network Port, so they are checked here too.
 
 The example runs as a BBMD with no peers (no --bdt), as it does out of the box.
 
@@ -64,13 +65,13 @@ NOT_IN_PROPERTY_LIST = [wiretest.PROPERTY_OBJECT_IDENTIFIER, wiretest.PROPERTY_O
                         PROPERTY_OBJECT_TYPE, wiretest.PROPERTY_PROPERTY_LIST]
 
 # Network Port properties Explorer could not read at stack 6.0.21 (cl. 12.56; numbers from
-# cl. 21 BACnetPropertyIdentifier), with the issue that reported each.
+# cl. 21 BACnetPropertyIdentifier).
 PROPERTY_IP_DNS_SERVER = 406
 PROPERTY_FD_BBMD_ADDRESS = 418
 PROPERTY_FD_SUBSCRIPTION_LIFETIME = 419
-EXPLORER_FAILURES = [(PROPERTY_IP_DNS_SERVER, "IP_DNS_Server", "B-SS-CPP #20"),
-                     (PROPERTY_FD_BBMD_ADDRESS, "FD_BBMD_Address", "B-SS-CPP #21"),
-                     (PROPERTY_FD_SUBSCRIPTION_LIFETIME, "FD_Subscription_Lifetime", "B-SS-CPP #22")]
+EXPLORER_FAILURES = [(PROPERTY_IP_DNS_SERVER, "IP_DNS_Server"),
+                     (PROPERTY_FD_BBMD_ADDRESS, "FD_BBMD_Address"),
+                     (PROPERTY_FD_SUBSCRIPTION_LIFETIME, "FD_Subscription_Lifetime")]
 
 OBJECT_TYPE_NAMES = {wiretest.OBJECT_TYPE_ANALOG_INPUT: "Analog Input", wiretest.OBJECT_TYPE_BINARY_INPUT: "Binary Input",
                      wiretest.OBJECT_TYPE_DEVICE: "Device", wiretest.OBJECT_TYPE_MULTI_STATE_INPUT: "Multi-state Input",
@@ -174,11 +175,11 @@ def main():
 
         # The three Explorer reported, by name - listed in Property_List and readable.
         network_port_list = property_lists.get(NETWORK_PORT, [])
-        for property_identifier, name, issue in EXPLORER_FAILURES:
+        for property_identifier, name in EXPLORER_FAILURES:
             listed = property_identifier in network_port_list
             failure = unreadable.get((NETWORK_PORT, property_identifier))
-            record(f"Network Port 1 {name} ({property_identifier}): listed in Property_List and reads as a value "
-                   f"(issue {issue})", listed and failure is None,
+            record(f"Network Port 1 {name} ({property_identifier}): listed in Property_List and reads as a value",
+                   listed and failure is None,
                    "not in Property_List" if not listed else (failure or ""))
     finally:
         client.close()

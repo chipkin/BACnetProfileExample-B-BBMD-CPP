@@ -16,7 +16,8 @@ from pathlib import Path
 import bbmd_setup as setup
 
 TESTS = Path(__file__).resolve().parent
-SCRIPTS = ["discovery_test.py", "configuration_test.py", "forwarding_test.py", "tables_test.py", "failure_modes_test.py"]
+SCRIPTS = ["discovery_test.py", "configuration_test.py", "forwarding_test.py", "tables_test.py", "failure_modes_test.py",
+           "dcc_test.py"]
 
 
 def main():

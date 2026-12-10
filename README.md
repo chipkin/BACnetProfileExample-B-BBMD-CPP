@@ -17,17 +17,24 @@ capability the profile exists for - forwards broadcasts between subnets as a
 - **[docs/PICS.md](docs/PICS.md)** - the Protocol Implementation Conformance
   Statement: every object, every property, and who answers it.
 
-> **Versions:** this document describes **example v1.3.1**, built and verified
-> against **CAS BACnet Stack 6.0.23** (`6.x` @ `1e7dffe2b`), at
-> **Protocol_Revision 30**, with the vendored `common/` helper at **v3.6.1**.
+> **Versions:** this document describes **example v1.4.0**, built and verified
+> against **CAS BACnet Stack 6.3.0** (`6.x` @ `343774c8d`), at
+> **Protocol_Revision 30**, with the vendored `common/` helper at **v3.7.0**.
 > Running the example prints all three - if what it prints disagrees with this
 > line, trust the program and check `CHANGELOG.md`.
 
-## Why BBMDs exist
+## What is the B-BBMD (Broadcast Management Device) profile?
+
+**B-BBMD (BACnet Broadcast Management Device)**, defined in Annex L.7 of
+ANSI/ASHRAE 135 (the Miscellaneous profiles), is a BACnet/IP device that
+carries broadcasts between IP subnets. It answers **ReadProperty** and
+**WriteProperty**, is found with **Who-Is** and **Who-Has**, and performs the
+BBMD function (NM-BBMDC-B). It does not have to support COV, alarming,
+scheduling or trending, and this example implements none of them.
 
 BACnet/IP leans on broadcasts - Who-Is, I-Am, and Who-Has are all broadcast to
 the local subnet. But **IP routers do not forward subnet broadcasts**, so a
-plain BACnet/IP device can only ever discover peers on its *own* subnet. That
+plain BACnet/IP device can only ever discover devices on its *own* subnet. That
 would make BACnet/IP useless across a real building network.
 
 A **BBMD** fixes this. One BBMD sits on each subnet; they all know about each
@@ -49,6 +56,11 @@ foreign devices register and expire. `SetBBMD` also makes the port report
 `BACnet_IP_Mode` = `bbmd` - which is how a client discovers that this port
 performs the BBMD function - and turns on its BBMD table properties.
 
+More: [the B-BBMD profile](https://bacnetstack.com/documentation/profiles/b-bbmd/) on
+bacnetstack.com, and [all the profiles](https://bacnetstack.com/profiles/).
+How BBMDs and foreign devices work with the stack:
+[BBMD and foreign devices](https://bacnetstack.com/documentation/data-links/bacnet-ip/bbmd/).
+
 ## The device this example creates
 
 ```
@@ -63,42 +75,90 @@ Device 389020  "Chipkin Example B-BBMD"   (Vendor 389 - Chipkin Automation Syste
     └── Network Port 1        "Vermilion"   the BACnet/IP port; BACnet_IP_Mode = bbmd (required on every device)
 ```
 
-The peer BBMDs come from the command line: one `--bdt <ip>[:<port>][/<mask>]`
-per peer (see [Command-line options](#command-line-options)). With none, the
-device is a BBMD with no peers - it still accepts foreign devices and passes
-their broadcasts to its own subnet and to each other. A client can replace the
-table at run time by writing the Network Port's
-`BBMD_Broadcast_Distribution_Table` (Annex J.4.4) and sending ReinitializeDevice
-ACTIVATE_CHANGES (cl. 12.56.38), and stop it accepting foreign devices the
-same way, by writing `BBMD_Accept_FD_Registrations` FALSE (cl. 12.56.39).
-`--no-bbmd` starts it as a
-plain BACnet/IP device instead (Annex L.7.3 requires a BBMD that also does
-other BACnet work to be able to be reconfigured as a non-BBMD).
+The six input and output objects are a small controller for the BBMD function
+to run on; NM-BBMDC-B needs none of them. In [`main.cpp`](main.cpp) the BBMD
+part is sections 2 (the `--bdt` command line), 6 (ReinitializeDevice) and 7
+(`SetUpBbmd()`); sections 1, 3, 4 and 5 are the controller. Object names follow
+this series' colour-naming convention.
 
-The sensor values (Analog Input 21.5 degC and the rest) are **Simulation**:
+The sensor values (Analog Input 21.5 degC and the rest) are a **simulation**:
 fixed numbers standing in for real hardware. The BBMD function is not simulated
 - it is the stack's real BBMD, proven by the [Wire Tests](#wire-tests).
+
+## The scenario: broadcasts that cross subnets
+
+What a B-BBMD is for: a broadcast sent on one IP subnet reaches the devices on
+another. The peer BBMDs come from the command line: one
+`--bdt <ip>[:<port>][/<mask>]` per peer (see
+[Command-line options](#command-line-options)). With none, the device is a
+BBMD with no peers - it still accepts foreign devices and passes their
+broadcasts to its own subnet and to each other. A client can replace the table
+at run time by writing the Network Port's `BBMD_Broadcast_Distribution_Table`
+(Annex J.4.4) and sending ReinitializeDevice ACTIVATE_CHANGES (cl. 12.56.38),
+and stop it accepting foreign devices the same way, by writing
+`BBMD_Accept_FD_Registrations` FALSE (cl. 12.56.39).
+
+The example has two run modes:
+
+- **BBMD mode** (default): the Network Port reports `BACnet_IP_Mode` = `bbmd`, forwards
+  broadcasts to the peers given with `--bdt`, and keeps a Foreign Device Table.
+- **Plain device mode** (`--no-bbmd`): a plain BACnet/IP device. `BACnet_IP_Mode` is
+  `normal` and every BBMD message is refused with the NAK Annex J requires of a non-BBMD.
+  `--bdt` has no effect here, so combining the two is an error. Annex L.7.3
+  requires a BBMD that also does other BACnet work to be able to be reconfigured
+  as a non-BBMD.
+
+### Two BBMDs on one host
+
+Carrying a broadcast from one BBMD to another can be seen on a single machine.
+Start two instances on different UDP ports, each listing the other as its peer:
+
+```bash
+./build/BACnetExampleBBBMD --port 47900 --deviceID 389021 --bdt 127.0.0.1:47901
+./build/BACnetExampleBBBMD --port 47901 --deviceID 389022 --bdt 127.0.0.1:47900
+```
+
+Each start-up I-Am now appears twice: once on its own subnet, and once on the
+other instance's console as a Forwarded-NPDU it received from its peer. Point a
+client at one of them as a **foreign device** (Register-Foreign-Device), send a
+Who-Is, and the I-Am from the *other* instance comes back through both BBMDs.
+
+The peers are named at `127.0.0.1`, not the LAN address, so that the two
+instances behave like BBMDs on **two different subnets** - the case BBMDs
+exist for. Annex J.4.5 says a Forwarded-NPDU from a sender "on the same IP
+subnet" was already heard by every device there, and the stack judges "same
+subnet" from the sender's IP. Two instances on one machine share one IP, so
+over the LAN address each would treat the other as a BBMD on its own subnet:
+it still passes the other's broadcasts to its foreign devices (J.4.5), but
+does not re-broadcast them locally. Over `127.0.0.1` the datagram arrives from
+a different address, exactly as from a peer on another subnet, so the
+two-hop local re-broadcast happens too. Naming the peers at the LAN address
+also works - that is "two BBMDs on one subnet", and the Wire Tests check it.
+On a real site, use each peer's own address.
+
+More: [practical notes on BACnet/IP](https://bacnetstack.com/documentation/data-links/bacnet-ip/practical-notes/)
+on bacnetstack.com.
 
 ## What this example supports
 
 Annex L allows a **Miscellaneous** profile like B-BBMD to be **combined** with
 one other family - a real product is often "B-BC + B-BBMD". This example
-claims only B-BBMD, demonstrating the BBMD function on the smallest device
-that can carry it.
+claims only B-BBMD, demonstrating the BBMD function on a small device.
 
 ### BIBBs (BACnet Interoperability Building Blocks)
 
-These six are what the B-BBMD profile requires, and they are what this example
-implements. NM-BBMDC-B is the profile's defining BIBB.
+B-BBMD requires five BIBBs; NM-BBMDC-B is the profile's defining one. This
+example also supports one extra, DM-DCC-B, which B-BBMD does not require (Annex
+L.7 gives it only to B-ACDC and B-ACCR).
 
 | BIBB | Description | Supported |
 |------|-------------|:---------:|
-| DS-RP-B | Data Sharing - ReadProperty - B | ✅ |
-| DS-WP-B | Data Sharing - WriteProperty - B | ✅ |
-| DM-DDB-B | Device Management - Dynamic Device Binding - B | ✅ |
-| DM-DOB-B | Device Management - Dynamic Object Binding - B | ✅ |
-| DM-DCC-B | Device Management - DeviceCommunicationControl - B | ✅ |
-| NM-BBMDC-B | Network Management - Broadcast Management Device Configuration - B | ✅ |
+| [DS-RP-B](https://bacnetstack.com/documentation/bibbs/ds-rp-b/) | Data Sharing - ReadProperty - B | ✅ |
+| [DS-WP-B](https://bacnetstack.com/documentation/bibbs/ds-wp-b/) | Data Sharing - WriteProperty - B | ✅ |
+| [DM-DDB-B](https://bacnetstack.com/documentation/bibbs/dm-ddb-b/) | Device Management - Dynamic Device Binding - B | ✅ |
+| [DM-DOB-B](https://bacnetstack.com/documentation/bibbs/dm-dob-b/) | Device Management - Dynamic Object Binding - B | ✅ |
+| [NM-BBMDC-B](https://bacnetstack.com/documentation/bibbs/nm-bbmdc-b/) | Network Management - Broadcast Management Device Configuration - B | ✅ |
+| [DM-DCC-B](https://bacnetstack.com/documentation/bibbs/dm-dcc-b/) | Device Management - DeviceCommunicationControl - B (extra, not required by B-BBMD) | ✅ |
 
 **Deliberately NOT included** - a B-BBMD does not require them:
 ReadPropertyMultiple, SubscribeCOV, alarms and events, scheduling, and
@@ -112,9 +172,17 @@ trending.
 | WriteProperty | Accepts writes to the three commandable outputs (DS-WP-B). |
 | Who-Is / I-Am | Answers Who-Is with I-Am, and broadcasts an I-Am on start-up (DM-DDB-B). |
 | Who-Has / I-Have | Answers Who-Has with I-Have (DM-DOB-B). |
-| DeviceCommunicationControl | Stops/resumes communication, with an optional password (DM-DCC-B). |
-| ReinitializeDevice | ACTIVATE_CHANGES and WARMSTART only: what makes a written BDT or `BBMD_Accept_FD_Registrations` effective (cl. 12.56.38, 12.56.39). Other states are refused. |
+| DeviceCommunicationControl | Stops/resumes communication, with an optional password (DM-DCC-B, extra). |
+| ReinitializeDevice | ACTIVATE_CHANGES and WARMSTART only: what makes a written BDT or `BBMD_Accept_FD_Registrations` effective (cl. 12.56.38, 12.56.39). Other states are refused. Same optional password as DeviceCommunicationControl. |
 | BBMD (Annex J BVLL: Forwarded-NPDU, Distribute-Broadcast-To-Network, Register-Foreign-Device, Read-BDT, Read-FDT, Delete-FDT-Entry; Write-BDT answered with NAK X'0010') | Handled entirely by the stack once the Network Port is handed over with `SetBBMD` (NM-BBMDC-B). The BDT is configured with `--bdt` at start-up, or by WriteProperty of `BBMD_Broadcast_Distribution_Table`. |
+
+The DeviceCommunicationControl and ReinitializeDevice password is set with
+`--dcc-password` (see Run): empty (accept any request) by default.
+
+More: [DeviceCommunicationControl](https://bacnetstack.com/documentation/using-the-stack/device-communication-control/),
+[ReinitializeDevice](https://bacnetstack.com/documentation/using-the-stack/reinitialize-device/)
+and the [BBMD API](https://bacnetstack.com/documentation/api-reference/bbmd/)
+on bacnetstack.com.
 
 ### Object types
 
@@ -157,6 +225,9 @@ This is a **self-contained** project. It ships:
 - `common/` - the shared helper (UDP, callbacks, CLI, keyboard) vendored in.
 - `CMakeLists.txt` - the build, the same on Windows, Linux, and macOS.
 - `docs/PICS.md` - the conformance statement.
+- `TODO.md` - known gaps and what is not implemented on purpose.
+- `tests/` - the [Wire Tests](#wire-tests), and `wiretest/`, the shared Python
+  harness they are written against (vendored, like `common/`).
 - `submodules/cas-bacnet-stack/` - the **CAS BACnet Stack as a git submodule**
   (private; requires a license - see above). Its sources are compiled into the
   executable, so there is no library or DLL to build, ship, or install.
@@ -201,6 +272,16 @@ first - the build needs the stack submodule.
 If your CAS BACnet Stack lives somewhere other than the bundled submodule, point
 CMake at it: `cmake -B build -S . -D CAS_STACK_DIR=/path/to/cas-bacnet-stack`.
 
+More: [Building the examples](https://bacnetstack.com/documentation/getting-started/building-the-examples/)
+and [stack presets](https://bacnetstack.com/documentation/configuration/presets/)
+on bacnetstack.com. This example builds with the stack's default options. For a
+smaller build, the `STACK_OPTION_PROFILE_B_BBMD` preset turns on the BBMD
+function and the Network Port object, but not DeviceCommunicationControl or
+ReinitializeDevice, which this example also uses: define
+`STACK_OPTION_DM_DCC_DEVICE_COMMUNICATION_CONTROL` and
+`STACK_OPTION_DM_RD_REINITIALIZE_DEVICE` as well, and choose its other object
+types (Analog, Binary and Multi-State Input and Output) yourself.
+
 ## Run
 
 ```bash
@@ -214,9 +295,9 @@ CMake at it: `cmake -B build -S . -D CAS_STACK_DIR=/path/to/cas-bacnet-stack`.
 Expected output:
 
 ```
-BACnet B-BBMD (BACnet Broadcast Management Device) Example - C++ v1.3.1
-CAS BACnet Stack version: 6.0.23.0
-Common helper (common/) version: 3.6.1
+BACnet B-BBMD (BACnet Broadcast Management Device) Example - C++ v1.4.0
+CAS BACnet Stack version: 6.3.0.0
+Common helper (common/) version: 3.7.0
 FYI: Listening for BACnet/IP on UDP port 47808 (Network Port 1).
 FYI: this device is a BBMD. Broadcast Distribution Table:
       [0] 192.168.3.64:47808  mask 255.255.255.255   <- this device
@@ -248,17 +329,9 @@ firewall. To use a different port, pass `--port` (see below).
 > **Red `Error:` lines while it runs are mostly the stack's own debug logging**,
 > for example when a peer BBMD is unreachable or a foreign device's
 > registration is refused. [TUTORIAL.md](TUTORIAL.md#troubleshooting) explains
-> them.
-
-### Run modes
-
-The example has two run modes:
-
-- **BBMD mode** (default): the Network Port reports `BACnet_IP_Mode` = `bbmd`, forwards
-  broadcasts to the peers given with `--bdt`, and keeps a Foreign Device Table.
-- **Plain device mode** (`--no-bbmd`): a plain BACnet/IP device. `BACnet_IP_Mode` is
-  `normal` and every BBMD message is refused with the NAK Annex J requires of a non-BBMD.
-  `--bdt` has no effect here, so combining the two is an error.
+> them. More: [Troubleshooting](https://bacnetstack.com/documentation/getting-started/troubleshooting/)
+> and [debug logging](https://bacnetstack.com/documentation/using-the-stack/debug-logging/)
+> on bacnetstack.com.
 
 ### Command-line options
 
@@ -267,6 +340,7 @@ The example has two run modes:
 | `--port <n>` | `47808` | UDP port to listen on (BACnet/IP). |
 | `--deviceID <n>` | `389020` | The device's BACnet instance number (BACnet requires this to be configurable). |
 | `--deviceName <text>` | `Chipkin Example B-BBMD` | The Device object's `Object_Name`: 1..255 bytes, no control characters. It must be unique across the BACnet internetwork, so give every unit its own - BACnet requires it to be configurable, like the instance. An invalid value prints a warning and keeps the default. |
+| `--dcc-password <string>` | `""` (none) | The password DeviceCommunicationControl and ReinitializeDevice require. Empty accepts any request. It crosses the wire in plaintext: a guard against accidents, not security. |
 | `--bdt <ip>[:<port>][/<mask>]` | none | A peer BBMD for the Broadcast Distribution Table; repeat once per peer. Port defaults to 47808, mask to `255.255.255.255` (two-hop). This device's own entry is added for you. |
 | `--xml` | off | Print every received and sent BACnet message as an indented XML block instead of a one-line summary - very verbose, for protocol debugging. |
 | `--no-bbmd` | off | Start as a plain BACnet/IP device (`BACnet_IP_Mode` = `normal`), not a BBMD. |
@@ -309,7 +383,6 @@ Use a BACnet client such as the
    stops initiating but still answers reads. (The plain `disable` is answered
    `service-request-denied` at Protocol_Revision >= 20 - a deprecation the
    stack applies, not a quirk of this example.)
-
 7. **Read-Broadcast-Distribution-Table** / **Read-Foreign-Device-Table** (the
    BVLL messages; the CAS BACnet Explorer's BBMD tools send them) -> the BDT
    above, and every foreign device registered with it.
@@ -317,43 +390,15 @@ Use a BACnet client such as the
 For a property-by-property review against the conformance statement, see
 [TUTORIAL.md](TUTORIAL.md).
 
-## Two BBMDs on one host
-
-The Profile Function - carrying a broadcast from one BBMD to another - can be
-seen on a single machine. Start two instances on different UDP ports, each
-listing the other as its peer:
-
-```bash
-./build/BACnetExampleBBBMD --port 47900 --deviceID 389021 --bdt 127.0.0.1:47901
-./build/BACnetExampleBBBMD --port 47901 --deviceID 389022 --bdt 127.0.0.1:47900
-```
-
-Each start-up I-Am now appears twice: once on its own subnet, and once on the
-other instance's console as a Forwarded-NPDU it received from its peer. Point a
-client at one of them as a **foreign device** (Register-Foreign-Device), send a
-Who-Is, and the I-Am from the *other* instance comes back through both BBMDs.
-
-The peers are named at `127.0.0.1`, not the LAN address, so that the two
-instances behave like BBMDs on **two different subnets** - the case BBMDs
-exist for. Annex J.4.5 says a Forwarded-NPDU from a sender "on the same IP
-subnet" was already heard by every device there, and the stack judges "same
-subnet" from the sender's IP. Two instances on one machine share one IP, so
-over the LAN address each would treat the other as a BBMD on its own subnet:
-it still passes the other's broadcasts to its foreign devices (J.4.5), but
-does not re-broadcast them locally. Over `127.0.0.1` the datagram arrives from
-a different address, exactly as from a peer on another subnet, so the
-two-hop local re-broadcast happens too. Naming the peers at the LAN address
-also works - that is "two BBMDs on one subnet", and the Wire Tests check it.
-On a real site, use each peer's own address.
-
 ## Wire Tests
 
-Automated tests drive the running example over BACnet/IP from outside it and
-fail when its BBMD function is removed. Their Peers - foreign devices and
-stand-in peer BBMDs - are Python, never another example's binary; they put
-hand-built Annex J frames on the wire and check the octets that come back.
-Python 3 standard library only. Build the example, then from the repository
-root:
+The **Wire Tests** are the checks above, automated: Python scripts that start the
+example and act as a BACnet client, talking to it over BACnet/IP (UDP) from
+outside, as a real controller and management station would. Here the clients are
+foreign devices and stand-in peer BBMDs, all Python, never another example's
+binary; they put hand-built Annex J frames on the wire and check the octets that
+come back. They fail when the example's BBMD function is removed. Python 3
+standard library only. Build the example, then from the repository root:
 
 ```bash
 python3 tests/run_wire_tests.py --exe build/BACnetExampleBBBMD
@@ -372,7 +417,7 @@ proves, and the run that showed each check fails without its feature, is in
   set the Device's instance and Object_Name at start-up (Who-Is, ReadProperty,
   Who-Has and the ready line all see them); a WriteProperty of the Object_Name
   is refused; an invalid name keeps the default.
-- **The Profile Function** (`forwarding_test.py`): two instances, BBMD A and
+- **What a B-BBMD is for** (`forwarding_test.py`): two instances, BBMD A and
   BBMD B, peered two-hop. A Python foreign device F1 registered with A sends a
   Who-Is as Distribute-Broadcast-To-Network; Python foreign device F2,
   registered with B, receives it from B as a Forwarded-NPDU carrying F1's
@@ -384,13 +429,19 @@ proves, and the run that showed each check fails without its feature, is in
   WriteProperty of `BBMD_Broadcast_Distribution_Table` followed by
   ReinitializeDevice ACTIVATE_CHANGES, after which the next broadcast reaches
   the new peer.
-- **Failure Modes** (`failure_modes_test.py`): a foreign device that stops
+- **When it fails** (`failure_modes_test.py`): a foreign device that stops
   re-registering is purged after its Time-to-Live plus 30 seconds and its
   broadcasts are refused (NAK X'0060'); a full Foreign Device Table refuses the
   next registration (NAK X'0030'); `BBMD_Accept_FD_Registrations` written
   FALSE and activated with ReinitializeDevice ACTIVATE_CHANGES refuses every
   registration (NAK X'0030') until it is written TRUE again; and `--no-bbmd`
   answers every BBMD message with the NAK Annex J requires of a non-BBMD.
+- **The extra, DM-DCC-B** (`dcc_test.py`): started with `--dcc-password`, a
+  wrong or missing password is refused with `password-failure` (ReinitializeDevice
+  too), the deprecated `disable` with `service-request-denied`;
+  `disable-initiation` and `enable` with the right password are accepted, and
+  the device keeps answering reads and Who-Is. Started without it, no password
+  is needed.
 - **Two BBMDs on one subnet** (`forwarding_test.py`): peered at the shared LAN
   address, B still passes A's Forwarded-NPDU to its foreign device (J.4.5).
 
@@ -398,80 +449,75 @@ What the Wire Tests do **not** show:
 
 - **B re-broadcasting onto its own subnet.** On Linux/macOS the test captures
   it; Windows refuses the second socket on B's port that capturing needs. The
-  stack's unit tests (`tests/BACnetBBMDTests.cpp` in the stack) also cover the
-  re-broadcast logic. A real two-subnet test - two BBMDs on two IP subnets, a
-  device behind each - is done by hand when needed.
-  On Linux it is a counted check since `common/` 3.4.0; up to 3.3.0 the vendored
-  `common/` sent B's re-broadcast to B's own address (stack
-  [#3933](https://github.com/chipkin/cas-bacnet-stack/issues/3933)).
+  stack's own tests also cover the re-broadcast logic. A real two-subnet
+  test - two BBMDs on two IP subnets, a device behind each - is done by hand
+  when needed.
 
-On Windows the receive loop waits with `select()` (`common/` 3.4.1), so requests
-are no longer dropped there. The tests still repeat any request that gets no
-answer, as a real client would, because UDP is lossy.
-
+The tests repeat any request that gets no answer, as a real client would,
+because UDP is lossy.
 
 ## The BACnet profile example series
 
-<!-- PROFILE-TABLE:BEGIN (generated from cas-bacnet-stack-examples/docs/profile-table.md - do not edit here) -->
-There is one example repository per standardized device profile in ASHRAE 135-2024 Annex L. An example marked ⛔ is blocked: the stack cannot yet perform that profile's function through its customer interface, and the example's README says what it does today. Pick the profile your device claims, then the language you build in. "Ask" means the example hasn't been built yet for that language - [contact Chipkin](https://store.chipkin.com/contact-us) if you need one.
+<!-- PROFILE-TABLE:BEGIN (the same table is in every example repository: change them all together) -->
+There is one example repository per standardized device profile in ASHRAE 135-2024 Annex L. An example marked ⛔ is blocked: the stack cannot yet perform that profile's function through its public API, and the example's README says what it does today. Pick the profile your device claims, then the language you build in. "Ask" means the example hasn't been built yet for that language - [contact Chipkin](https://store.chipkin.com/contact-us) if you need one.
 
 ### Controllers (Annex L.4)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-SS** Smart Sensor | [B-SS-CPP](https://github.com/chipkin/BACnetProfileExample-B-SS-CPP) | [B-SS-Node](https://github.com/chipkin/BACnetProfileExample-B-SS-Node) | [B-SS-CS](https://github.com/chipkin/BACnetProfileExample-B-SS-CS) | [B-SS-Rust](https://github.com/chipkin/BACnetProfileExample-B-SS-Rust) | [B-SS-Python](https://github.com/chipkin/BACnetProfileExample-B-SS-Python) | [B-SS-Go](https://github.com/chipkin/BACnetProfileExample-B-SS-Go) |
-| **B-SA** Smart Actuator | [B-SA-CPP](https://github.com/chipkin/BACnetProfileExample-B-SA-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-ASC** Application Specific Controller | [B-ASC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ASC-CPP) | [B-ASC-Node](https://github.com/chipkin/BACnetProfileExample-B-ASC-Node) | Ask | Ask | Ask | Ask |
-| **B-AAC** Advanced Application Controller | [B-AAC-CPP](https://github.com/chipkin/BACnetProfileExample-B-AAC-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-BC** Building Controller | [B-BC-CPP](https://github.com/chipkin/BACnetProfileExample-B-BC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-SS**](https://bacnetstack.com/documentation/profiles/b-ss/) Smart Sensor | [B-SS-CPP](https://github.com/chipkin/BACnetProfileExample-B-SS-CPP) | [B-SS-Node](https://github.com/chipkin/BACnetProfileExample-B-SS-Node) | [B-SS-CS](https://github.com/chipkin/BACnetProfileExample-B-SS-CS) | [B-SS-Rust](https://github.com/chipkin/BACnetProfileExample-B-SS-Rust) | [B-SS-Python](https://github.com/chipkin/BACnetProfileExample-B-SS-Python) | [B-SS-Go](https://github.com/chipkin/BACnetProfileExample-B-SS-Go) |
+| [**B-SA**](https://bacnetstack.com/documentation/profiles/b-sa/) Smart Actuator | [B-SA-CPP](https://github.com/chipkin/BACnetProfileExample-B-SA-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-ASC**](https://bacnetstack.com/documentation/profiles/b-asc/) Application Specific Controller | [B-ASC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ASC-CPP) | [B-ASC-Node](https://github.com/chipkin/BACnetProfileExample-B-ASC-Node) | Ask | Ask | Ask | Ask |
+| [**B-AAC**](https://bacnetstack.com/documentation/profiles/b-aac/) Advanced Application Controller | [B-AAC-CPP](https://github.com/chipkin/BACnetProfileExample-B-AAC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-BC**](https://bacnetstack.com/documentation/profiles/b-bc/) Building Controller | [B-BC-CPP](https://github.com/chipkin/BACnetProfileExample-B-BC-CPP) | Ask | Ask | Ask | Ask | Ask |
 
 ### Life safety controllers (Annex L.5)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-LSC** Life Safety Controller | [B-LSC-CPP](https://github.com/chipkin/BACnetProfileExample-B-LSC-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-ALSC** Advanced Life Safety Controller | [B-ALSC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ALSC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-LSC**](https://bacnetstack.com/documentation/profiles/b-lsc/) Life Safety Controller | [B-LSC-CPP](https://github.com/chipkin/BACnetProfileExample-B-LSC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-ALSC**](https://bacnetstack.com/documentation/profiles/b-alsc/) Advanced Life Safety Controller | [B-ALSC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ALSC-CPP) | Ask | Ask | Ask | Ask | Ask |
 
 ### Access control controllers (Annex L.6)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-ACC** Access Control Controller | [B-ACC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ACC-CPP) ⛔ blocked on [stack #2150](https://github.com/chipkin/cas-bacnet-stack/issues/2150), [#2044](https://github.com/chipkin/cas-bacnet-stack/issues/2044) | Ask | Ask | Ask | Ask | Ask |
-| **B-AACC** Advanced Access Control Controller | [B-AACC-CPP](https://github.com/chipkin/BACnetProfileExample-B-AACC-CPP) ⛔ blocked on [stack #2150](https://github.com/chipkin/cas-bacnet-stack/issues/2150), [#2044](https://github.com/chipkin/cas-bacnet-stack/issues/2044) | Ask | Ask | Ask | Ask | Ask |
+| [**B-ACC**](https://bacnetstack.com/documentation/profiles/b-acc/) Access Control Controller | [B-ACC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ACC-CPP) ⛔ blocked on stack #2150, #2044 | Ask | Ask | Ask | Ask | Ask |
+| [**B-AACC**](https://bacnetstack.com/documentation/profiles/b-aacc/) Advanced Access Control Controller | [B-AACC-CPP](https://github.com/chipkin/BACnetProfileExample-B-AACC-CPP) ⛔ blocked on stack #2150, #2044 | Ask | Ask | Ask | Ask | Ask |
 
 ### Lighting controllers (Annex L.11)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-LD** Lighting Device | [B-LD-CPP](https://github.com/chipkin/BACnetProfileExample-B-LD-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-LS** Lighting Supervisor | [B-LS-CPP](https://github.com/chipkin/BACnetProfileExample-B-LS-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-LD**](https://bacnetstack.com/documentation/profiles/b-ld/) Lighting Device | [B-LD-CPP](https://github.com/chipkin/BACnetProfileExample-B-LD-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-LS**](https://bacnetstack.com/documentation/profiles/b-ls/) Lighting Supervisor | [B-LS-CPP](https://github.com/chipkin/BACnetProfileExample-B-LS-CPP) | Ask | Ask | Ask | Ask | Ask |
 
 ### Elevator controllers (Annex L.13)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-EM** Elevator Monitor | [B-EM-CPP](https://github.com/chipkin/BACnetProfileExample-B-EM-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-EC** Elevator Controller | [B-EC-CPP](https://github.com/chipkin/BACnetProfileExample-B-EC-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-AEC** Advanced Elevator Controller | [B-AEC-CPP](https://github.com/chipkin/BACnetProfileExample-B-AEC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-EM**](https://bacnetstack.com/documentation/profiles/b-em/) Elevator Monitor | [B-EM-CPP](https://github.com/chipkin/BACnetProfileExample-B-EM-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-EC**](https://bacnetstack.com/documentation/profiles/b-ec/) Elevator Controller | [B-EC-CPP](https://github.com/chipkin/BACnetProfileExample-B-EC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-AEC**](https://bacnetstack.com/documentation/profiles/b-aec/) Advanced Elevator Controller | [B-AEC-CPP](https://github.com/chipkin/BACnetProfileExample-B-AEC-CPP) | Ask | Ask | Ask | Ask | Ask |
 
 ### Authentication and authorization (Annex L.14)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-AS** Authorization Server | [B-AS-CPP](https://github.com/chipkin/BACnetProfileExample-B-AS-CPP) ⛔ blocked on [stack #2043](https://github.com/chipkin/cas-bacnet-stack/issues/2043) | Ask | Ask | Ask | Ask | Ask |
+| [**B-AS**](https://bacnetstack.com/documentation/profiles/b-as/) Authorization Server | [B-AS-CPP](https://github.com/chipkin/BACnetProfileExample-B-AS-CPP) ⛔ blocked on stack #2043 | Ask | Ask | Ask | Ask | Ask |
 
 ### Miscellaneous (Annex L.7, combinable with any one family)
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-BBMD** Broadcast Management Device | [B-BBMD-CPP](https://github.com/chipkin/BACnetProfileExample-B-BBMD-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-ACDC** Access Control Door Controller | [B-ACDC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ACDC-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-ACCR** Access Control Credential Reader | [B-ACCR-CPP](https://github.com/chipkin/BACnetProfileExample-B-ACCR-CPP) ⛔ blocked on [stack #3934](https://github.com/chipkin/cas-bacnet-stack/issues/3934) | Ask | Ask | Ask | Ask | Ask |
-| **B-RTR** Router | [B-RTR-CPP](https://github.com/chipkin/BACnetProfileExample-B-RTR-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-GW** Gateway | [B-GW-CPP](https://github.com/chipkin/BACnetProfileExample-B-GW-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-DAP** Device Address Proxy | [B-DAP-CPP](https://github.com/chipkin/BACnetProfileExample-B-DAP-CPP) ⛔ blocked on [stack #2032](https://github.com/chipkin/cas-bacnet-stack/issues/2032) | Ask | Ask | Ask | Ask | Ask |
-| **B-SCHUB** BACnet/SC Hub | [B-SCHUB-CPP](https://github.com/chipkin/BACnetProfileExample-B-SCHUB-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-GENERAL** General device (Annex L.8) | *(satisfied by every example above)* | — | — | — | — | — |
+| [**B-BBMD**](https://bacnetstack.com/documentation/profiles/b-bbmd/) Broadcast Management Device | [B-BBMD-CPP](https://github.com/chipkin/BACnetProfileExample-B-BBMD-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-ACDC**](https://bacnetstack.com/documentation/profiles/b-acdc/) Access Control Door Controller | [B-ACDC-CPP](https://github.com/chipkin/BACnetProfileExample-B-ACDC-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-ACCR**](https://bacnetstack.com/documentation/profiles/b-accr/) Access Control Credential Reader | [B-ACCR-CPP](https://github.com/chipkin/BACnetProfileExample-B-ACCR-CPP) ⛔ blocked on stack #3934 | Ask | Ask | Ask | Ask | Ask |
+| [**B-RTR**](https://bacnetstack.com/documentation/profiles/b-rtr/) Router | [B-RTR-CPP](https://github.com/chipkin/BACnetProfileExample-B-RTR-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-GW**](https://bacnetstack.com/documentation/profiles/b-gw/) Gateway | [B-GW-CPP](https://github.com/chipkin/BACnetProfileExample-B-GW-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-DAP**](https://bacnetstack.com/documentation/profiles/b-dap/) Device Address Proxy | [B-DAP-CPP](https://github.com/chipkin/BACnetProfileExample-B-DAP-CPP) ⛔ blocked on stack #2032 | Ask | Ask | Ask | Ask | Ask |
+| [**B-SCHUB**](https://bacnetstack.com/documentation/profiles/b-schub/) BACnet/SC Hub | [B-SCHUB-CPP](https://github.com/chipkin/BACnetProfileExample-B-SCHUB-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-GENERAL**](https://bacnetstack.com/documentation/profiles/b-general/) General device (Annex L.8) | *(satisfied by every example above)* | — | — | — | — | — |
 
 ### Operator interfaces and workstations (Annex L.1–L.3, L.9–L.10, L.12)
 
@@ -479,25 +525,25 @@ Client-side profiles.
 
 | Profile | C++ | Node.js | C# | Rust | Python | Go |
 |---|---|---|---|---|---|---|
-| **B-OD** Operator Display | [B-OD-CPP](https://github.com/chipkin/BACnetProfileExample-B-OD-CPP) | Ask | Ask | Ask | Ask | Ask |
-| **B-OWS** Operator Workstation | planned | — | — | — | — | — |
-| **B-AWS** Advanced Operator Workstation | planned | — | — | — | — | — |
-| **B-XAWS** Extended Advanced Operator Workstation | planned | — | — | — | — | — |
-| **B-LSAP** Life Safety Annunciator Panel | planned | — | — | — | — | — |
-| **B-LSWS** Life Safety Workstation | planned | — | — | — | — | — |
-| **B-ALSWS** Advanced Life Safety Workstation | planned | — | — | — | — | — |
-| **B-ACSD** Access Control Security Display | planned | — | — | — | — | — |
-| **B-ACWS** Access Control Workstation | planned | — | — | — | — | — |
-| **B-AACWS** Advanced Access Control Workstation | planned | — | — | — | — | — |
-| **B-LOD** Lighting Operator Display | planned | — | — | — | — | — |
-| **B-ALWS** Advanced Lighting Workstation | planned | — | — | — | — | — |
-| **B-LCS** Lighting Control Station | planned | — | — | — | — | — |
-| **B-ALCS** Advanced Lighting Control Station | planned | — | — | — | — | — |
-| **B-ED** Elevator Display | planned | — | — | — | — | — |
-| **B-EWS** Elevator Workstation | planned | — | — | — | — | — |
-| **B-AEWS** Advanced Elevator Workstation | planned | — | — | — | — | — |
+| [**B-OD**](https://bacnetstack.com/documentation/profiles/b-od/) Operator Display | [B-OD-CPP](https://github.com/chipkin/BACnetProfileExample-B-OD-CPP) | Ask | Ask | Ask | Ask | Ask |
+| [**B-OWS**](https://bacnetstack.com/documentation/profiles/b-ows/) Operator Workstation | planned | — | — | — | — | — |
+| [**B-AWS**](https://bacnetstack.com/documentation/profiles/b-aws/) Advanced Operator Workstation | planned | — | — | — | — | — |
+| [**B-XAWS**](https://bacnetstack.com/documentation/profiles/b-xaws/) Extended Advanced Operator Workstation | planned | — | — | — | — | — |
+| [**B-LSAP**](https://bacnetstack.com/documentation/profiles/b-lsap/) Life Safety Annunciator Panel | planned | — | — | — | — | — |
+| [**B-LSWS**](https://bacnetstack.com/documentation/profiles/b-lsws/) Life Safety Workstation | planned | — | — | — | — | — |
+| [**B-ALSWS**](https://bacnetstack.com/documentation/profiles/b-alsws/) Advanced Life Safety Workstation | planned | — | — | — | — | — |
+| [**B-ACSD**](https://bacnetstack.com/documentation/profiles/b-acsd/) Access Control Security Display | planned | — | — | — | — | — |
+| [**B-ACWS**](https://bacnetstack.com/documentation/profiles/b-acws/) Access Control Workstation | planned | — | — | — | — | — |
+| [**B-AACWS**](https://bacnetstack.com/documentation/profiles/b-aacws/) Advanced Access Control Workstation | planned | — | — | — | — | — |
+| [**B-LOD**](https://bacnetstack.com/documentation/profiles/b-lod/) Lighting Operator Display | planned | — | — | — | — | — |
+| [**B-ALWS**](https://bacnetstack.com/documentation/profiles/b-alws/) Advanced Lighting Workstation | planned | — | — | — | — | — |
+| [**B-LCS**](https://bacnetstack.com/documentation/profiles/b-lcs/) Lighting Control Station | planned | — | — | — | — | — |
+| [**B-ALCS**](https://bacnetstack.com/documentation/profiles/b-alcs/) Advanced Lighting Control Station | planned | — | — | — | — | — |
+| [**B-ED**](https://bacnetstack.com/documentation/profiles/b-ed/) Elevator Display | planned | — | — | — | — | — |
+| [**B-EWS**](https://bacnetstack.com/documentation/profiles/b-ews/) Elevator Workstation | planned | — | — | — | — | — |
+| [**B-AEWS**](https://bacnetstack.com/documentation/profiles/b-aews/) Advanced Elevator Workstation | planned | — | — | — | — | — |
 
-⛔ = Blocked Example (blocked on the named stack gap). "Ask" = not yet built for that language; contact Chipkin if you need it. Profile definitions: ANSI/ASHRAE 135-2024 Annex L. BIBB definitions: Annex K. Get the stack: <https://store.chipkin.com/services/stacks/bacnet-stack>.
+⛔ = Blocked Example (blocked on the named stack gap). "Ask" = not yet built for that language; contact Chipkin if you need it. Profile definitions: ANSI/ASHRAE 135-2024 Annex L, and each profile's page on <https://bacnetstack.com/profiles/>. BIBB definitions: Annex K. Get the stack: <https://store.chipkin.com/services/stacks/bacnet-stack>.
 <!-- PROFILE-TABLE:END -->
 
 ## References
@@ -506,13 +552,14 @@ Client-side profiles.
   (Clause 12), services (Clause 15), BACnet/IP and BBMDs (Annex J), device
   profiles (Annex L). Purchase / preview via the
   [ASHRAE store](https://www.ashrae.org/technical-resources/standards-and-guidelines).
-- **What is BACnet?** - Chipkin's introduction:
-  <https://docs.chipkin.com/protocols/bacnet/>.
-- **CAS BACnet Stack** - product page and documentation:
+- **What is BACnet?** - the BACnet primer:
+  <https://bacnetstack.com/documentation/getting-started/bacnet-primer/>.
+- **CAS BACnet Stack documentation** - <https://bacnetstack.com/documentation/>.
+- **CAS BACnet Stack** - product page:
   <https://store.chipkin.com/services/stacks/bacnet-stack>.
 - **CAS BACnet Explorer** - client for testing this device:
   <https://store.chipkin.com/products/tools/cas-bacnet-explorer>.
 - **Shared helper used by this example** - [`common/README.md`](common/README.md).
 
 See also [TUTORIAL.md](TUTORIAL.md), [docs/PICS.md](docs/PICS.md),
-[CHANGELOG.md](CHANGELOG.md), and [AGENTS.md](AGENTS.md).
+[CHANGELOG.md](CHANGELOG.md) and [TODO.md](TODO.md) (known gaps).
