@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated to CAS BACnet Stack 6.x `1cafa459` (6.4.0, 2026-12-25); no example code
+  changed. The PICS Firmware Revision is now 6.4.0.0.
+- **VeriBACnet project** refreshed on stack 6.4.0: 69 tests selected, was 68. The run on 2026-12-25 (VeriBACnet 0.22.0, unattended): 49 PASS, 19 SKIP, 1 FAIL.
+  `tests/veribacnet/RESULTS.md` still describes an earlier run.
+
 ## [1.4.0] - 2026-12-09
 
 ### Added
